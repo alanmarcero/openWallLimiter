@@ -12,9 +12,43 @@ static void set(WallProcessor &p, const char *id, float value) {
     require(v != nullptr, id);
     v->setValueNotifyingHost(v->convertTo0to1(value));
 }
+
+static void checkMidiCcMapping() {
+    WallProcessor processor;
+    checks::neutral(processor);
+    set(processor, "input_gain", 0.0f);
+    juce::MemoryBlock state;
+    processor.getStateInformation(state);
+    auto xml = juce::AudioProcessor::getXmlFromBinary(state.getData(), static_cast<int>(state.getSize()));
+    auto* mapping = xml->createNewChildElement("MidiCcMappings")->createNewChildElement("Mapping");
+    mapping->setAttribute("id", "input_gain");
+    mapping->setAttribute("cc", 35);
+    juce::AudioProcessor::copyXmlToBinary(*xml, state);
+    processor.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+    processor.prepareToPlay(48000, 256);
+    juce::AudioBuffer<float> audio(2, 256);
+    juce::MidiBuffer midi;
+    for (int block = 0; block < 40; ++block) {
+        for (int channel = 0; channel < 2; ++channel)
+            for (int sample = 0; sample < 256; ++sample)
+                audio.setSample(channel, sample, 0.05f);
+        if (block == 0) midi.addEvent(juce::MidiMessage::controllerEvent(1, 35, 127), 64);
+        processor.processBlock(audio, midi);
+        midi.clear();
+    }
+    require(audio.getMagnitude(0, 0, 256) > 0.15f, "MIDI CC changes the limiter input gain");
+    require(std::abs(processor.parameters.getRawParameterValue("input_gain")->load()) < 0.0001f,
+            "MIDI CC leaves the host limiter parameter unchanged");
+    processor.getStateInformation(state);
+    xml = juce::AudioProcessor::getXmlFromBinary(state.getData(), static_cast<int>(state.getSize()));
+    require(xml->getChildByName("MidiCcMappings") != nullptr, "limiter project state saves MIDI assignments");
+    require(processor.acceptsMidi(), "limiter advertises MIDI input");
+}
+
 int main(int argc, char **argv) {
     juce::ScopedJuceInitialiser_GUI gui;
     try {
+        checkMidiCcMapping();
         checks::latencyAndTargets();
         checks::suiteBehavior();
         checks::typedValues();

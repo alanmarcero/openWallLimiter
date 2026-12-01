@@ -75,6 +75,7 @@ class WallEditor final : public juce::AudioProcessorEditor, public juce::Timer {
     void bindLockHandlers(Control &control, const juce::String &paramId) {
         auto *raw = &control;
         control.onPopupMenu = [this, paramId, raw](const juce::MouseEvent &) { showLockMenu(paramId, *raw); };
+        control.onEditStarted = [this, paramId] { wallProcessor.midiCc.clearOverrideFor(paramId); };
         control.onBadgeClick = [this, paramId, raw](const juce::MouseEvent &e) {
             if (!wallProcessor.isParamLocked(paramId))
                 return false;
@@ -90,10 +91,13 @@ class WallEditor final : public juce::AudioProcessorEditor, public juce::Timer {
         using Base::Base;
         std::function<void(const juce::MouseEvent &)> onPopupMenu;
         std::function<bool(const juce::MouseEvent &)> onBadgeClick;
+        std::function<void()> onEditStarted;
         bool badgePressed = false;
+        bool popupPressed = false;
         void mouseDown(const juce::MouseEvent &e) override {
-            if (e.mods.isPopupMenu() && onPopupMenu) {
-                onPopupMenu(e);
+            popupPressed = e.mods.isPopupMenu();
+            if (popupPressed) {
+                if (onPopupMenu) onPopupMenu(e);
                 return;
             }
             if (e.mods.isLeftButtonDown() && onBadgeClick && onBadgeClick(e)) {
@@ -101,16 +105,25 @@ class WallEditor final : public juce::AudioProcessorEditor, public juce::Timer {
                 return;
             }
             badgePressed = false;
+            if (e.mods.isLeftButtonDown() && onEditStarted) onEditStarted();
             Base::mouseDown(e);
         }
+        void mouseDrag(const juce::MouseEvent &e) override {
+            if (!badgePressed && !popupPressed) Base::mouseDrag(e);
+        }
         void mouseUp(const juce::MouseEvent &e) override {
-            if (e.mods.isPopupMenu())
+            if (popupPressed) {
+                popupPressed = false;
                 return;
+            }
             if (badgePressed) {
                 badgePressed = false;
                 return;
             }
             Base::mouseUp(e);
+        }
+        void mouseDoubleClick(const juce::MouseEvent &e) override {
+            if (!e.mods.isPopupMenu()) Base::mouseDoubleClick(e);
         }
     };
     struct ChildPopupListener final : juce::MouseListener {
@@ -138,6 +151,10 @@ class WallEditor final : public juce::AudioProcessorEditor, public juce::Timer {
         explicit Content(WallEditor &owner) : editor(owner) {}
         void paint(juce::Graphics &g) override { editor.paintContent(g); }
         void paintOverChildren(juce::Graphics &g) override { editor.paintLockIndicators(g); }
+        void mouseDown(const juce::MouseEvent &event) override {
+            if (event.mods.isPopupMenu())
+                editor.wallProcessor.midiCc.showAllParametersMenu(*this);
+        }
         WallEditor &editor;
     };
     WallProcessor &wallProcessor;

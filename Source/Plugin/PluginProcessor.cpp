@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 #include "LoudnessTarget.h"
 #include "PluginEditor.h"
+#include "suite/MidiCcSpans.h"
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -227,19 +228,20 @@ void WallProcessor::reset() {
 void WallProcessor::releaseResources() {
     ready = false;
 }
-void WallProcessor::processBlock(juce::AudioBuffer<float> &b, juce::MidiBuffer &) {
-    process(b, false);
+void WallProcessor::processBlock(juce::AudioBuffer<float> &b, juce::MidiBuffer &midi) {
+    process(b, midi, false);
 }
-void WallProcessor::processBlockBypassed(juce::AudioBuffer<float> &b, juce::MidiBuffer &) {
-    process(b, true);
+void WallProcessor::processBlockBypassed(juce::AudioBuffer<float> &b, juce::MidiBuffer &midi) {
+    process(b, midi, true);
 }
-void WallProcessor::process(juce::AudioBuffer<float> &b, bool hostBypass) {
+void WallProcessor::process(juce::AudioBuffer<float> &b, juce::MidiBuffer &midi, bool hostBypass) {
     juce::ScopedNoDenormals noDenormals;
     auto* playHead = getPlayHead();
     artworkClock.update(playHead ? playHead->getPosition() : juce::Optional<juce::AudioPlayHead::PositionInfo>{},
                         b.getNumSamples(), preparedRate);
     if (!ready || b.getNumChannels() < channels) {
         b.clear();
+        midi.clear();
         return;
     }
     for (int ch = channels; ch < b.getNumChannels(); ++ch)
@@ -250,8 +252,12 @@ void WallProcessor::process(juce::AudioBuffer<float> &b, bool hostBypass) {
     }
     if (truePeakReset.exchange(false))
         truePeakDb.store(-100);
-    for (int offset = 0; offset < b.getNumSamples(); offset += chunkSize)
-        processChunk(b, offset, std::min(chunkSize, b.getNumSamples() - offset), hostBypass);
+    renderMidiCcSpans(midi, b.getNumSamples(), midiCc, [&](int start, int count) {
+        const int end = start + count;
+        for (int offset = start; offset < end; offset += chunkSize)
+            processChunk(b, offset, std::min(chunkSize, end - offset), hostBypass);
+    });
+    midi.clear();
 }
 void WallProcessor::runPath(int index, const wall::Settings &settings, int n) {
     auto &p = paths[size_t(index)];
@@ -547,8 +553,8 @@ void WallProcessor::copyAB(int from, int to) {
     undoManagers[size_t(to & 1)].clearUndoHistory();
 }
 void WallProcessor::matchLoudnessTarget() {
-    const int mode = int(std::lround(parameters.getRawParameterValue("lufs_mode")->load()));
-    const float custom = parameters.getRawParameterValue("lufs_target")->load();
+    const int mode = int(std::lround(midiCc.valueFor("lufs_mode")));
+    const float custom = midiCc.valueFor("lufs_target");
     const auto target = wall::targetLufs(mode, custom);
     if (!target)
         return;
@@ -558,7 +564,7 @@ void WallProcessor::matchLoudnessTarget() {
     auto *gain = parameters.getParameter("input_gain");
     if (gain == nullptr || measured <= -99.f)
         return;
-    const float next = wall::matchedInputGain(parameters.getRawParameterValue("input_gain")->load(), measured, *target);
+    const float next = wall::matchedInputGain(midiCc.valueFor("input_gain"), measured, *target);
     suite::ParameterUndo::Group group(parameterUndo, "Match loudness");
     gain->beginChangeGesture();
     gain->setValueNotifyingHost(gain->convertTo0to1(next));
@@ -568,6 +574,7 @@ void WallProcessor::matchLoudnessTarget() {
 void WallProcessor::getStateInformation(juce::MemoryBlock &dest) {
     abCompare.setSlot(abCompare.active(), captureParameters());
     auto state = parameters.copyState();
+    midiCc.writeState(state);
     for (const char *key : {"editorWidth", "editorHeight", "program", "abSlot"})
         state.removeProperty(key, nullptr);
     if (auto xml = state.createXml()) {
@@ -620,7 +627,11 @@ void WallProcessor::setStateInformation(const void *data, int size) {
         if (auto *child = xml->getChildElement(i);
             child != nullptr && (child->hasTagName("AB") || child->hasTagName("LOCKS")))
             xml->removeChildElement(child, true);
-    restoreTree(juce::ValueTree::fromXml(*xml), false, {});
+    auto tree = juce::ValueTree::fromXml(*xml);
+    midiCc.restoreState(tree);
+    if (const auto mappings = tree.getChildWithName("MidiCcMappings"); mappings.isValid())
+        tree.removeChild(mappings, nullptr);
+    restoreTree(tree, false, {});
     std::ranges::for_each(undoManagers, [](juce::UndoManager &history) { history.clearUndoHistory(); });
     if (program >= 0 && program < getNumPrograms())
         currentProgram = program;

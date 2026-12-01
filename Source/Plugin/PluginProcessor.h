@@ -7,6 +7,7 @@
 #include "TruePeakGuard.h"
 #include "suite/ABCompare.h"
 #include "suite/ParameterUndo.h"
+#include "suite/MidiCcMapping.h"
 #include <array>
 #include <atomic>
 #include <deque>
@@ -36,7 +37,7 @@ class WallProcessor final : public juce::AudioProcessor {
     juce::AudioProcessorEditor *createEditor() override;
     bool hasEditor() const override { return true; }
     const juce::String getName() const override { return JucePlugin_Name; }
-    bool acceptsMidi() const override { return false; }
+    bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return .05; }
@@ -81,6 +82,7 @@ class WallProcessor final : public juce::AudioProcessor {
     static constexpr int maxEditorHeight = 1800;
     static constexpr int sincPadHalfSpan = 16;
     juce::AudioProcessorValueTreeState parameters;
+    MidiCcMapping midiCc{parameters};
     // One undo history per A/B slot.
     std::array<juce::UndoManager, 2> undoManagers;
     suite::ParameterUndo parameterUndo;
@@ -117,8 +119,8 @@ class WallProcessor final : public juce::AudioProcessor {
     };
     std::vector<Path> paths{5};
     std::array<std::atomic<float> *, 24> values{};
-    float value(size_t i) const noexcept { return values[i]->load(std::memory_order_relaxed); }
-    void process(juce::AudioBuffer<float> &, bool);
+    float value(size_t i) const noexcept { return midiCc.valueFor(values[i]); }
+    void process(juce::AudioBuffer<float> &, juce::MidiBuffer &, bool);
     void processChunk(juce::AudioBuffer<float> &, int, int, bool);
     void runPath(int, const wall::Settings &, int);
     std::array<analog_master::core::MultiPoleFilter, 2> filters{

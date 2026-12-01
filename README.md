@@ -40,7 +40,7 @@ Choose a style to set the limiter's response:
 | Safe | Slow recovery without intentional clipping. The Clip control has no effect. |
 | Classic | Steady recovery. |
 
-Parameters support DAW automation and session recall. The limiter supports mono and stereo audio.
+Parameters support DAW automation and session recall. Right-click a parameter and choose **MIDI CC** to assign or clear a controller. Assignments are saved with the project. The limiter supports mono and stereo audio.
 
 ## Formats
 

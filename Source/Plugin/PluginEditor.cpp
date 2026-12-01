@@ -3,6 +3,7 @@
 #include "LoudnessTarget.h"
 #include "suite/PresetBrowser.h"
 #include "suite/PresetLibrary.h"
+#include "suite/MidiCcControls.h"
 #include <algorithm>
 #include <cmath>
 #include <ranges>
@@ -617,6 +618,12 @@ WallEditor::~WallEditor() {
     setLookAndFeel(nullptr);
 }
 void WallEditor::timerCallback() {
+    const auto refreshControl = [this](const auto& entry) {
+        refreshMidiCcControl(*entry.second, entry.first, wallProcessor.parameters, wallProcessor.midiCc);
+    };
+    std::ranges::for_each(sliders, refreshControl);
+    std::ranges::for_each(combos, refreshControl);
+    std::ranges::for_each(buttons, refreshControl);
     const auto now = size_t(cursor);
     const auto last = (now + inputHistory.size() - 1) % inputHistory.size();
     const float input = wallProcessor.inputDb.exchange(WallProcessor::noReading);
@@ -632,7 +639,7 @@ void WallEditor::timerCallback() {
     inputClipped = inputClipped || inputHistory[now] > 0.f;
     outputClipped = outputClipped || outputHistory[now] > 0.f;
     cursor = (cursor + 1) % int(inputHistory.size());
-    const int active = std::clamp(int(std::lround(wallProcessor.parameters.getRawParameterValue("mode")->load())),
+    const int active = std::clamp(int(std::lround(wallProcessor.midiCc.valueFor("mode"))),
                                   0, int(wall::modeProfiles.size()) - 1);
     for (size_t i = 0; i < modes.size(); ++i)
         modes[i].setToggleState(int(i) == active, juce::dontSendNotification);
@@ -640,10 +647,10 @@ void WallEditor::timerCallback() {
     // These tooltips quote times and levels from the current style and settings.
     const auto &profile = wall::modeProfiles[size_t(active)];
     const auto style = wall::modeNames[active];
-    const float release = wallProcessor.parameters.getRawParameterValue("release")->load();
-    const float lookahead = wallProcessor.parameters.getRawParameterValue("lookahead_ms")->load();
-    const float clip = wallProcessor.parameters.getRawParameterValue("clip")->load();
-    const float upward = wallProcessor.parameters.getRawParameterValue("upward")->load();
+    const float release = wallProcessor.midiCc.valueFor("release");
+    const float lookahead = wallProcessor.midiCc.valueFor("lookahead_ms");
+    const float clip = wallProcessor.midiCc.valueFor("clip");
+    const float upward = wallProcessor.midiCc.valueFor("upward");
     const auto fast = wall::milliseconds(float(profile.fast) * release);
     const auto slow = wall::milliseconds(float(profile.slow) * release);
     describe("release", "Scales recovery time. In " + style + ", transients recover in " + fast
@@ -672,15 +679,15 @@ void WallEditor::timerCallback() {
     redoButton.setEnabled(wallProcessor.canRedo());
     abA.setToggleState(wallProcessor.activeAB() == 0, juce::dontSendNotification);
     abB.setToggleState(wallProcessor.activeAB() == 1, juce::dontSendNotification);
-    const int lufsMode = int(std::lround(wallProcessor.parameters.getRawParameterValue("lufs_mode")->load()));
-    const float custom = wallProcessor.parameters.getRawParameterValue("lufs_target")->load();
+    const int lufsMode = int(std::lround(wallProcessor.midiCc.valueFor("lufs_mode")));
+    const float custom = wallProcessor.midiCc.valueFor("lufs_target");
     gainReduction.show(reading(reductionHold.value, " dB"), red);
     shortTerm.show(reading(wallProcessor.shortLufs.load(), " LUFS"), paper);
     integrated.show(reading(wallProcessor.integratedLufs.load(), " LUFS"), paper);
     const float tp = wallProcessor.truePeakDb.load();
     auto tpLed = ledOff;
     // A 0.01 dB margin keeps a guarded ceiling from lighting the dot.
-    if (tp > wallProcessor.parameters.getRawParameterValue("ceiling")->load() + .01f)
+    if (tp > wallProcessor.midiCc.valueFor("ceiling") + .01f)
         tpLed = brass;
     if (tp > 0.f)
         tpLed = red;
@@ -689,7 +696,7 @@ void WallEditor::timerCallback() {
     outputLevel.show(reading(outputHold.value, " dB"), brass, outputClipped ? red : ledOff);
     juce::StringArray monitors;
     std::ranges::for_each(std::array{"bypass", "delta", "gain_match"}, [&](const char *id) {
-        if (wallProcessor.parameters.getRawParameterValue(id)->load() > .5f)
+        if (wallProcessor.midiCc.valueFor(id) > .5f)
             monitors.add(wallProcessor.parameters.getParameter(id)->getName(64));
     });
     monitoring.setText(monitors.joinIntoString(", ") + " on. Meters read the limiter output.",
@@ -703,13 +710,13 @@ void WallEditor::timerCallback() {
     matchLoudness.setEnabled(lufsMode != 0 && measured);
 
     // Controls with no effect right now draw dimmed, stay editable, and say what turns them on.
-    const bool highpassOn = wallProcessor.parameters.getRawParameterValue("highpass_on")->load() > .5f;
-    const bool lowpassOn = wallProcessor.parameters.getRawParameterValue("lowpass_on")->load() > .5f;
+    const bool highpassOn = wallProcessor.midiCc.valueFor("highpass_on") > .5f;
+    const bool lowpassOn = wallProcessor.midiCc.valueFor("lowpass_on") > .5f;
     const bool safe = active == int(wall::Mode::Safe);
     const bool mono = wallProcessor.getTotalNumInputChannels() < 2;
     auto &oversampling = *combos["oversampling"];
-    const int rate = int(wallProcessor.parameters.getRawParameterValue("oversampling")->load());
-    const bool forced = wallProcessor.parameters.getRawParameterValue("true_peak")->load() > .5f && rate < 2;
+    const int rate = int(wallProcessor.midiCc.valueFor("oversampling"));
+    const bool forced = wallProcessor.midiCc.valueFor("true_peak") > .5f && rate < 2;
     const std::array<std::pair<juce::Component *, bool>, 10> live{{
         {sliders["highpass_hz"].get(), highpassOn}, {combos["highpass_slope"].get(), highpassOn},
         {sliders["lowpass_hz"].get(), lowpassOn}, {combos["lowpass_slope"].get(), lowpassOn},
@@ -850,6 +857,9 @@ void WallEditor::showLockMenu(const juce::String &paramID, juce::Component &targ
     const auto name = parameter != nullptr ? parameter->getName(64) : paramID;
     const bool locked = wallProcessor.isParamLocked(paramID);
     juce::PopupMenu menu;
+    juce::PopupMenu ccMenu;
+    wallProcessor.midiCc.addMenuItems(ccMenu, paramID);
+    menu.addSubMenu("MIDI CC", ccMenu);
     menu.addItem(1, (locked ? "Unlock " : "Lock ") + name);
     if (wallProcessor.anyParamLocked()) {
         menu.addSeparator();
@@ -864,7 +874,7 @@ void WallEditor::showLockMenu(const juce::String &paramID, juce::Component &targ
                                safeThis->wallProcessor.setParamLocked(paramID, !locked);
                            else if (result == 2)
                                safeThis->wallProcessor.unlockAllParams();
-                           else
+                           else if (!safeThis->wallProcessor.midiCc.applyMenuItem(paramID, result))
                                return;
                            safeThis->updateLockAccessibility();
                            safeThis->content.repaint();
@@ -884,7 +894,7 @@ void WallEditor::paintLockIndicators(juce::Graphics &g) {
     for (const auto &[id, b] : buttons)
         drawIfLocked(id, *b);
     if (wallProcessor.isParamLocked("mode")) {
-        const int active = std::clamp(int(wallProcessor.parameters.getRawParameterValue("mode")->load()), 0,
+        const int active = std::clamp(int(wallProcessor.midiCc.valueFor("mode")), 0,
                                       int(modes.size()) - 1);
         drawPadlock(g, padlockBoundsFor("mode", modes[size_t(active)]).toFloat());
     }
@@ -1003,7 +1013,7 @@ void WallEditor::drawGraph(juce::Graphics &g) {
     g.strokePath(trace(inputHistory, y), juce::PathStrokeType(1.8f));
     g.setColour(brass);
     g.strokePath(trace(outputHistory, y), juce::PathStrokeType(1.8f));
-    const float ceiling = wallProcessor.parameters.getRawParameterValue("ceiling")->load();
+    const float ceiling = wallProcessor.midiCc.valueFor("ceiling");
     g.setColour(brass.withAlpha(.3f));
     const float dash[]{4, 4};
     g.drawDashedLine({r.getX(), y(ceiling), r.getRight(), y(ceiling)}, dash, 2, 1);
