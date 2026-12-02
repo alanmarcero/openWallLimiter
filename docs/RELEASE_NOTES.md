@@ -1,3 +1,7 @@
+# openWallLimiter 1.10.5
+
+- **MIDI CC mapping:** Adds right-click MIDI CC parameter assignments saved with the session.
+
 # openWallLimiter 1.10.4
 
 - **Thread safety:** Guards parameter undo mutations to the message thread, defers off-thread editor resizing during state recall, and clamps limiter mode indices.
