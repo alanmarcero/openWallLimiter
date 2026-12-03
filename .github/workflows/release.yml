@@ -22,6 +22,8 @@ jobs:
     with:
       source_ref: refs/tags/${{ inputs.release_tag || github.ref_name }}
   publish:
+    # Releases publish to the public -releases repo via ./release.sh.
+    if: false
     needs: build
     runs-on: ubuntu-latest
     # contents: write is the GITHUB_TOKEN scope that can create a release.
