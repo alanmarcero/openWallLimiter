@@ -4,7 +4,7 @@ A mastering limiter for controlling peaks and loudness at the end of a mix.
 
 ![openWallLimiter limiter editor](docs/screenshots/preview.png)
 
-[Download the latest release](https://github.com/alanmarcero/openWallLimiter/releases/latest) · [Install with OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager/releases/latest)
+[Download the latest release](https://github.com/alanmarcero/openWallLimiter-releases/releases/latest) · [Install with OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager-releases/releases/latest)
 
 ## Beta
 
@@ -47,7 +47,7 @@ Parameters support DAW automation and session recall. Right-click a parameter an
 - **macOS 11 or newer:** Universal VST3 and Audio Unit (AU).
 - **Windows 10 or newer, x64:** VST3.
 
-Use [OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager/releases/latest) or download a package from the [latest release](https://github.com/alanmarcero/openWallLimiter/releases/latest).
+Use [OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager-releases/releases/latest) or download a package from the [latest release](https://github.com/alanmarcero/openWallLimiter-releases/releases/latest).
 
 ## License
 
