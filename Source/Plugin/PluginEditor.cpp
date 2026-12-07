@@ -860,6 +860,10 @@ void WallEditor::showLockMenu(const juce::String &paramID, juce::Component &targ
     juce::PopupMenu ccMenu;
     wallProcessor.midiCc.addMenuItems(ccMenu, paramID);
     menu.addSubMenu("MIDI CC", ccMenu);
+    juce::PopupMenu valueMenu;
+    std::vector<float> valueItems;
+    wallProcessor.midiCc.addValueMenuItems(valueMenu, paramID, valueItems);
+    menu.addSubMenu("Value", valueMenu);
     menu.addItem(1, (locked ? "Unlock " : "Lock ") + name);
     if (wallProcessor.anyParamLocked()) {
         menu.addSeparator();
@@ -867,14 +871,23 @@ void WallEditor::showLockMenu(const juce::String &paramID, juce::Component &targ
     }
     juce::Component::SafePointer<WallEditor> safeThis(this);
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&target),
-                       [safeThis, paramID, locked](int result) {
+                       [safeThis, paramID, locked, values = std::move(valueItems)](int result) {
                            if (safeThis == nullptr)
                                return;
-                           if (result == 1)
+                           if (result == 1) {
                                safeThis->wallProcessor.setParamLocked(paramID, !locked);
-                           else if (result == 2)
+                               safeThis->updateLockAccessibility();
+                               safeThis->content.repaint();
+                               return;
+                           }
+                           if (result == 2) {
                                safeThis->wallProcessor.unlockAllParams();
-                           else if (!safeThis->wallProcessor.midiCc.applyMenuItem(paramID, result))
+                               safeThis->updateLockAccessibility();
+                               safeThis->content.repaint();
+                               return;
+                           }
+                           if (!safeThis->wallProcessor.midiCc.applyMenuItem(paramID, result)
+                               && !safeThis->wallProcessor.midiCc.applyValueMenuItem(paramID, result, values))
                                return;
                            safeThis->updateLockAccessibility();
                            safeThis->content.repaint();
