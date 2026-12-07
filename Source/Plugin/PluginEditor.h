@@ -66,76 +66,50 @@ class WallEditor final : public juce::AudioProcessorEditor, public juce::Timer {
     void describe(const char *id, const juce::String &description);
     void drawGraph(juce::Graphics &);
     void paintContent(juce::Graphics &);
-    void paintLockIndicators(juce::Graphics &);
     void showLockMenu(const juce::String &paramID, juce::Component &target);
     void stepPreset(int delta);
-    void updateLockAccessibility();
-    juce::Rectangle<int> padlockBoundsFor(const juce::String &id, const juce::Component &control) const;
     template <typename Control>
     void bindLockHandlers(Control &control, const juce::String &paramId) {
         auto *raw = &control;
         control.onPopupMenu = [this, paramId, raw](const juce::MouseEvent &) { showLockMenu(paramId, *raw); };
         control.onEditStarted = [this, paramId] { wallProcessor.midiCc.clearOverrideFor(paramId); };
-        control.onBadgeClick = [this, paramId, raw](const juce::MouseEvent &e) {
-            if (!wallProcessor.isParamLocked(paramId))
-                return false;
-            const auto pos = content.getLocalPoint(e.eventComponent, e.getPosition());
-            if (!padlockBoundsFor(paramId, *raw).expanded(2).contains(pos))
-                return false;
-            showLockMenu(paramId, *raw);
-            return true;
-        };
     }
     template <typename Base>
     struct LockableControl final : Base {
         using Base::Base;
         std::function<void(const juce::MouseEvent &)> onPopupMenu;
-        std::function<bool(const juce::MouseEvent &)> onBadgeClick;
         std::function<void()> onEditStarted;
-        bool badgePressed = false;
         bool popupPressed = false;
         void mouseDown(const juce::MouseEvent &e) override {
-            popupPressed = e.mods.isPopupMenu();
+            popupPressed = e.mods.isPopupMenu() || e.mods.isAltDown();
             if (popupPressed) {
                 if (onPopupMenu) onPopupMenu(e);
                 return;
             }
-            if (e.mods.isLeftButtonDown() && onBadgeClick && onBadgeClick(e)) {
-                badgePressed = true;
-                return;
-            }
-            badgePressed = false;
             if (e.mods.isLeftButtonDown() && onEditStarted) onEditStarted();
             Base::mouseDown(e);
         }
         void mouseDrag(const juce::MouseEvent &e) override {
-            if (!badgePressed && !popupPressed) Base::mouseDrag(e);
+            if (!popupPressed) Base::mouseDrag(e);
         }
         void mouseUp(const juce::MouseEvent &e) override {
             if (popupPressed) {
                 popupPressed = false;
                 return;
             }
-            if (badgePressed) {
-                badgePressed = false;
-                return;
-            }
             Base::mouseUp(e);
         }
         void mouseDoubleClick(const juce::MouseEvent &e) override {
-            if (!e.mods.isPopupMenu()) Base::mouseDoubleClick(e);
+            if (!(e.mods.isPopupMenu() || e.mods.isAltDown())) Base::mouseDoubleClick(e);
         }
     };
     struct ChildPopupListener final : juce::MouseListener {
         std::function<void(const juce::MouseEvent &)> onPopup;
-        std::function<bool(const juce::MouseEvent &)> onBadgeClick;
         void mouseDown(const juce::MouseEvent &e) override {
-            if (e.mods.isPopupMenu() && onPopup) {
+            if ((e.mods.isPopupMenu() || e.mods.isAltDown()) && onPopup) {
                 onPopup(e);
                 return;
             }
-            if (e.mods.isLeftButtonDown() && onBadgeClick)
-                onBadgeClick(e);
         }
     };
     struct Backdrop final : juce::Component {
@@ -150,9 +124,8 @@ class WallEditor final : public juce::AudioProcessorEditor, public juce::Timer {
     struct Content final : juce::Component {
         explicit Content(WallEditor &owner) : editor(owner) {}
         void paint(juce::Graphics &g) override { editor.paintContent(g); }
-        void paintOverChildren(juce::Graphics &g) override { editor.paintLockIndicators(g); }
         void mouseDown(const juce::MouseEvent &event) override {
-            if (event.mods.isPopupMenu())
+            if (event.mods.isPopupMenu() || event.mods.isAltDown())
                 editor.wallProcessor.midiCc.showAllParametersMenu(*this);
         }
         WallEditor &editor;
@@ -188,7 +161,6 @@ class WallEditor final : public juce::AudioProcessorEditor, public juce::Timer {
     PeakHold inputHold{-100}, outputHold{-100}, reductionHold{0};
     bool inputClipped = false, outputClipped = false;
     int cursor = 0;
-    uint32_t lastLockMask = 0;
     float lastArtworkPhase = -1.f;
     int lastEffectiveFactor = -1;
     int lastLatencySamples = -1;

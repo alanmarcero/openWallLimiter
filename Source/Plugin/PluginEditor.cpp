@@ -68,29 +68,6 @@ void drawFocusRing(juce::Graphics &g, juce::Rectangle<float> bounds) {
     g.setColour(paper);
     g.drawRoundedRectangle(bounds.reduced(1.f), 4.f, 1.f);
 }
-juce::String withLockSuffix(juce::String text, bool locked) {
-    constexpr auto suffix = " (Locked)";
-    if (text.endsWith(suffix))
-        text = text.dropLastCharacters(9);
-    return locked ? text + suffix : text;
-}
-void drawPadlock(juce::Graphics &g, juce::Rectangle<float> badge) {
-    g.setColour(ink.withAlpha(.88f));
-    g.fillRoundedRectangle(badge, 3.f);
-    g.setColour(brass.withAlpha(.5f));
-    g.drawRoundedRectangle(badge, 3.f, .8f);
-    const float cx = badge.getCentreX();
-    const float top = badge.getY() + 2.5f;
-    juce::Path shackle;
-    shackle.addArc(cx - 2.6f, top, 5.2f, 5.2f, -juce::MathConstants<float>::halfPi,
-                   juce::MathConstants<float>::halfPi, true);
-    g.setColour(brass);
-    g.strokePath(shackle, juce::PathStrokeType(1.3f));
-    const juce::Rectangle<float> body(cx - 3.5f, top + 3.8f, 7.f, 5.2f);
-    g.fillRoundedRectangle(body, 1.2f);
-    g.setColour(ink);
-    g.fillEllipse(cx - .8f, body.getCentreY() - .8f, 1.6f, 1.6f);
-}
 } // namespace
 Readout::Readout(const char *id, const juce::String &caption, float valueSize, const char *ledLabel)
     : ledCaption(ledLabel), size(valueSize) {
@@ -262,9 +239,6 @@ void WallEditor::slider(const char *id, bool rotary) {
         if (e.eventComponent != raw)
             showLockMenu(paramId, *raw);
     };
-    listener->onBadgeClick = [raw](const juce::MouseEvent &e) {
-        return e.eventComponent != raw && raw->onBadgeClick && raw->onBadgeClick(e);
-    };
     s->addMouseListener(listener.get(), true);
     childPopupListeners.push_back(std::move(listener));
     s->setComponentID(id);
@@ -304,9 +278,8 @@ void WallEditor::toggle(const char *id) {
 void WallEditor::describe(const char *id, const juce::String &description) {
     auto *parameter = wallProcessor.parameters.getParameter(id);
     const auto range = parameter->getText(0.f, 0) + " to " + parameter->getText(1.f, 0);
-    const auto tip = withLockSuffix(parameter->getName(64) + ": " + range + ". " + description
-                                        + " Shift-drag for fine steps, double-click to reset, or type a value.",
-                                    wallProcessor.isParamLocked(id));
+    const auto tip = parameter->getName(64) + ": " + range + ". " + description
+                     + " Shift-drag for fine steps, double-click to reset, or type a value.";
     auto &target = *sliders.at(id);
     if (target.getTooltip() == tip)
         return;
@@ -588,7 +561,6 @@ WallEditor::WallEditor(WallProcessor &p) : AudioProcessorEditor(p), wallProcesso
     setResizeLimits(WallProcessor::minEditorWidth, WallProcessor::minEditorHeight, WallProcessor::maxEditorWidth,
                     WallProcessor::maxEditorHeight);
     setSize(width, height);
-    updateLockAccessibility();
     timerCallback();
     startTimerHz(refreshHz);
 }
@@ -667,12 +639,11 @@ void WallEditor::timerCallback() {
     std::ranges::for_each(std::views::iota(size_t{0}, modes.size()), [&](size_t i) {
         const auto &each = wall::modeProfiles[i];
         const auto share = juce::String(juce::roundToInt(each.attackRatio * 100.0)) + "% of Lookahead";
-        modes[i].setTooltip(withLockSuffix(juce::String(modeCharacters[i]) + " Attack "
-                                               + wall::milliseconds(float(each.attackRatio) * lookahead) + " (" + share
-                                               + "), hold " + wall::milliseconds(float(each.hold)) + ", recovery "
-                                               + wall::milliseconds(float(each.fast) * release) + " to "
-                                               + wall::milliseconds(float(each.slow) * release) + ".",
-                                           wallProcessor.isParamLocked("mode")));
+        modes[i].setTooltip(juce::String(modeCharacters[i]) + " Attack "
+                            + wall::milliseconds(float(each.attackRatio) * lookahead) + " (" + share
+                            + "), hold " + wall::milliseconds(float(each.hold)) + ", recovery "
+                            + wall::milliseconds(float(each.fast) * release) + " to "
+                            + wall::milliseconds(float(each.slow) * release) + ".");
     });
 
     undoButton.setEnabled(wallProcessor.canUndo());
@@ -731,12 +702,8 @@ void WallEditor::timerCallback() {
     const juce::String needsStereo = mono ? " Works on stereo tracks only." : "";
     describe("highpass_hz", "Sets the high pass cutoff before the limiter." + needsHighpass);
     describe("lowpass_hz", "Sets the low pass cutoff before the limiter." + needsLowpass);
-    combos["highpass_slope"]->setTooltip(withLockSuffix(
-        "Sets the high pass slope, 12 to 96 dB per octave." + needsHighpass,
-        wallProcessor.isParamLocked("highpass_slope")));
-    combos["lowpass_slope"]->setTooltip(withLockSuffix(
-        "Sets the low pass slope, 12 to 96 dB per octave." + needsLowpass,
-        wallProcessor.isParamLocked("lowpass_slope")));
+    combos["highpass_slope"]->setTooltip("Sets the high pass slope, 12 to 96 dB per octave." + needsHighpass);
+    combos["lowpass_slope"]->setTooltip("Sets the low pass slope, 12 to 96 dB per octave." + needsLowpass);
     describe("stereo_link",
              "Shares peak detection above 120 Hz between the channels. Bass below 120 Hz is always linked."
                  + needsStereo);
@@ -752,9 +719,8 @@ void WallEditor::timerCallback() {
     if (safe)
         clipNote = "No effect in Safe. Choose another style to use it.";
     describe("clip", clipNote);
-    oversampling.setTooltip(withLockSuffix("Runs the limiter at a higher rate. True peak uses at least 4x."
-                                               + juce::String(forced ? " Turn off True peak to use Off or 2x." : ""),
-                                           wallProcessor.isParamLocked("oversampling")));
+    oversampling.setTooltip("Runs the limiter at a higher rate. True peak uses at least 4x."
+                            + juce::String(forced ? " Turn off True peak to use Off or 2x." : ""));
     // Keep the ComboBox item ID matched to the saved choice so the popup menu retains its tick mark.
     static constexpr std::array<const char *, 2> baseRates{"Off", "2x"};
     for (int i = 0; i < 2; ++i) {
@@ -783,18 +749,6 @@ void WallEditor::timerCallback() {
         lastLatencySamples = latency;
         lastSampleRate = sampleRate;
         content.repaint(24, 800, 1072, 24);
-    }
-    uint32_t lockMask = 0;
-    for (int i = 0; auto *parameter : wallProcessor.getParameters()) {
-        if (auto *ranged = dynamic_cast<juce::RangedAudioParameter *>(parameter))
-            if (wallProcessor.isParamLocked(ranged->paramID))
-                lockMask |= (uint32_t{1} << i);
-        ++i;
-    }
-    if (lockMask != lastLockMask) {
-        lastLockMask = lockMask;
-        updateLockAccessibility();
-        content.repaint();
     }
 }
 void WallEditor::stepPreset(int delta) {
@@ -828,35 +782,10 @@ void WallEditor::stepPreset(int delta) {
     else if (presetBrowser)
         presetBrowser->disarm();
 }
-void WallEditor::updateLockAccessibility() {
-    const auto update = [&](const juce::String &id, juce::Component &control) {
-        const bool locked = wallProcessor.isParamLocked(id);
-        control.setTitle(withLockSuffix(control.getTitle(), locked));
-        if (auto *tipClient = dynamic_cast<juce::SettableTooltipClient *>(&control))
-            tipClient->setTooltip(withLockSuffix(tipClient->getTooltip(), locked));
-    };
-    for (const auto &[id, s] : sliders)
-        update(id, *s);
-    for (const auto &[id, c] : combos)
-        update(id, *c);
-    for (const auto &[id, b] : buttons)
-        update(id, *b);
-    for (auto &modeButton : modes)
-        update("mode", modeButton);
-}
-juce::Rectangle<int> WallEditor::padlockBoundsFor(const juce::String &id, const juce::Component &control) const {
-    const auto bounds = control.getBounds();
-    if (id == "ceiling")
-        return {bounds.getX() + 2, bounds.getY() + 2, 13, 14};
-    if (combos.contains(id))
-        return {bounds.getRight() - 37, bounds.getY() + 2, 13, 14};
-    return {bounds.getRight() - 15, bounds.getY() + 2, 13, 14};
-}
 void WallEditor::showLockMenu(const juce::String &paramID, juce::Component &target) {
-    auto *parameter = wallProcessor.parameters.getParameter(paramID);
-    const auto name = parameter != nullptr ? parameter->getName(64) : paramID;
     const bool locked = wallProcessor.isParamLocked(paramID);
     juce::PopupMenu menu;
+    menu.addItem(1, "Lock Param", true, locked);
     juce::PopupMenu ccMenu;
     wallProcessor.midiCc.addMenuItems(ccMenu, paramID);
     menu.addSubMenu("MIDI CC", ccMenu);
@@ -864,11 +793,6 @@ void WallEditor::showLockMenu(const juce::String &paramID, juce::Component &targ
     std::vector<float> valueItems;
     wallProcessor.midiCc.addValueMenuItems(valueMenu, paramID, valueItems);
     menu.addSubMenu("Value", valueMenu);
-    menu.addItem(1, (locked ? "Unlock " : "Lock ") + name);
-    if (wallProcessor.anyParamLocked()) {
-        menu.addSeparator();
-        menu.addItem(2, "Unlock all parameters");
-    }
     juce::Component::SafePointer<WallEditor> safeThis(this);
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&target),
                        [safeThis, paramID, locked, values = std::move(valueItems)](int result) {
@@ -876,41 +800,11 @@ void WallEditor::showLockMenu(const juce::String &paramID, juce::Component &targ
                                return;
                            if (result == 1) {
                                safeThis->wallProcessor.setParamLocked(paramID, !locked);
-                               safeThis->updateLockAccessibility();
-                               safeThis->content.repaint();
                                return;
                            }
-                           if (result == 2) {
-                               safeThis->wallProcessor.unlockAllParams();
-                               safeThis->updateLockAccessibility();
-                               safeThis->content.repaint();
-                               return;
-                           }
-                           if (!safeThis->wallProcessor.midiCc.applyMenuItem(paramID, result)
-                               && !safeThis->wallProcessor.midiCc.applyValueMenuItem(paramID, result, values))
-                               return;
-                           safeThis->updateLockAccessibility();
-                           safeThis->content.repaint();
+                           if (!safeThis->wallProcessor.midiCc.applyMenuItem(paramID, result))
+                               safeThis->wallProcessor.midiCc.applyValueMenuItem(paramID, result, values);
                        });
-}
-void WallEditor::paintLockIndicators(juce::Graphics &g) {
-    if (presetBrowser && presetBrowser->isVisible())
-        return;
-    const auto drawIfLocked = [&](const juce::String &id, const juce::Component &control) {
-        if (control.isVisible() && wallProcessor.isParamLocked(id))
-            drawPadlock(g, padlockBoundsFor(id, control).toFloat());
-    };
-    for (const auto &[id, s] : sliders)
-        drawIfLocked(id, *s);
-    for (const auto &[id, c] : combos)
-        drawIfLocked(id, *c);
-    for (const auto &[id, b] : buttons)
-        drawIfLocked(id, *b);
-    if (wallProcessor.isParamLocked("mode")) {
-        const int active = std::clamp(int(wallProcessor.midiCc.valueFor("mode")), 0,
-                                      int(modes.size()) - 1);
-        drawPadlock(g, padlockBoundsFor("mode", modes[size_t(active)]).toFloat());
-    }
 }
 void WallEditor::resized() {
     const int width = std::clamp(getWidth(), WallProcessor::minEditorWidth, WallProcessor::maxEditorWidth);
