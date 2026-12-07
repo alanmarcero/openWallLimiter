@@ -1,3 +1,8 @@
+# openWallLimiter 1.10.6
+
+- **Unified parameter locking:** Makes every parameter lockable via a single Right/Alt-click `Lock Param` menu item and removes separate lock badges.
+- **Right-click Value menu:** Adds a Value submenu alongside MIDI CC in knob right-click menus.
+
 # openWallLimiter 1.10.5
 
 - **MIDI CC mapping:** Adds right-click MIDI CC parameter assignments saved with the session.
