@@ -33,6 +33,8 @@ jobs:
     name: macOS / universal
     runs-on: macos-15
     timeout-minutes: 30
+    permissions:
+      contents: write
     env:
       ARTEFACTS: build/openWallLimiter_artefacts/Release
     steps:
@@ -62,18 +64,22 @@ jobs:
           export GITHUB_SHA="$(git rev-parse HEAD)"
           python3 scripts/package_notices.py package
           ditto -c -k --keepParent package openWallLimiter-macOS-universal.zip
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: openWallLimiter-macOS-universal
-          path: openWallLimiter-macOS-universal.zip
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: screenshots-macOS
-          path: build/screenshots/*.png
+      - name: Upload package to source release
+        if: startsWith(inputs.source_ref || github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ inputs.source_ref || github.ref }}
+        run: |
+          TAG="${REF#refs/tags/}"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --notes "CI build artifacts" || true
+          gh release upload "$TAG" openWallLimiter-macOS-universal.zip --clobber
   windows:
     name: Windows / x64
     runs-on: windows-latest
     timeout-minutes: 30
+    permissions:
+      contents: write
     env:
       ARTEFACTS: build/openWallLimiter_artefacts/Release
     steps:
@@ -99,19 +105,23 @@ jobs:
           python scripts/package_notices.py package
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Compress-Archive -Path package -DestinationPath openWallLimiter-Windows-x64.zip
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: openWallLimiter-Windows-x64
-          path: openWallLimiter-Windows-x64.zip
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: screenshots-Windows
-          path: build/screenshots/*.png
+      - name: Upload package to source release
+        if: startsWith(inputs.source_ref || github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ inputs.source_ref || github.ref }}
+        run: |
+          TAG="${REF#refs/tags/}"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --notes "CI build artifacts" || true
+          gh release upload "$TAG" openWallLimiter-Windows-x64.zip --clobber
       - name: Upload preview screenshot
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: preview-screenshot
           path: build/screenshots/openWallLimiter.png
+          retention-days: 1
           if-no-files-found: error
 
   update-preview:
