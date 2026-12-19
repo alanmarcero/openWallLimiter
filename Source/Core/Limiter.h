@@ -81,7 +81,7 @@ private:
         void reset() noexcept;
     };
     struct Channel {
-        std::vector<double> audio, audioSub, allowances;
+        std::vector<double> audio, audioSub, allowances, subShares;
         Envelope envelope;
         std::array<TptBiquad, 2> kFilter{}, subLpFilter{}, subHpFilter{}, hfHpFilter{};
         double subEnergy = 0, hiEnergy = 0;

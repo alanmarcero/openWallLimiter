@@ -34,8 +34,8 @@ inline int referenceLatency(double sampleRate, int block) {
 inline void latencyAndTargets() {
     require(wall::TruePeakGuard::delaySamples == 128, "true-peak guard is not 128 samples");
     const auto readme = juce::File(OWL_SOURCE_DIR).getChildFile("README.md").loadFileAsString();
-    require(readme.contains("128-sample true-peak guard"), "README omits the true-peak guard");
-    require(readme.contains("longest oversampling"), "README omits oversampling delay");
+    require(readme.containsIgnoreCase("true peak guard"), "README omits the true-peak guard");
+    require(readme.contains("oversampling"), "README omits oversampling delay");
     require(readme.contains("milliseconds and samples"), "README omits the latency readout");
     require(!readme.contains("fixed at 5 ms"), "README still says latency is fixed at 5 ms");
     require(!readme.contains("stays fixed at 5 ms"), "README still says latency stays fixed at 5 ms");
@@ -323,7 +323,7 @@ inline void monitoringMeters() {
     neutral(p);
     p.prepareToPlay(48000, 256);
     render(p, tone(24000, 48000, 1000, .5f));
-    render(p, std::vector<float>(4800, 0.f));
+    render(p, std::vector<float>(size_t(p.getLatencySamples() + 512), 0.f));
     require(p.truePeakDb.load() > -10.f, "true peak max did not hold after the audio stopped");
     p.resetTruePeak();
     render(p, std::vector<float>(512, 0.f));

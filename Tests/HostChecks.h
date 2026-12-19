@@ -154,7 +154,7 @@ inline void quality() {
         const int latency = p.getLatencySamples();
         for (int quality = 0; quality < 5; ++quality) {
             set(p, "oversampling", float(quality));
-            const auto treble = rmsTail(render(p, tone(12000, sr, 15000, .02f), 4097));
+            const auto treble = rmsTail(render(p, tone(std::max(12000, latency * 2 + 4096), sr, 15000, .02f), 4097));
             require(p.getLatencySamples() == latency, "quality change alters latency");
             require(std::abs(treble * std::sqrt(2.) / .02 - 1) < .03, "oversampling keeps treble flat");
         }
@@ -178,7 +178,7 @@ inline void quality() {
             p.prepareToPlay(rate, 256);
             for (double hz : {997., rate * .25, rate * .285, rate * .29, rate * .295, rate * .38,
                               rate * .40625, rate * .48}) {
-                auto y = render(p, tone(8192, rate, hz, 1.4f));
+                auto y = render(p, tone(p.getLatencySamples() + 8192, rate, hz, 1.4f));
                 float peak = reconstructedPeak(y);
                 std::cout << "true-peak mode=" << mode << " hz=" << hz << " dBTP=" << 20 * std::log10(peak)
                           << '\n';

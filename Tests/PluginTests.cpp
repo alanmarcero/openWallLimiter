@@ -45,10 +45,213 @@ static void checkMidiCcMapping() {
     require(processor.acceptsMidi(), "limiter advertises MIDI input");
 }
 
+static void checkLinearPhaseHighPass() {
+    using analog_master::core::FilterSlope;
+    using analog_master::core::FilterType;
+    using analog_master::core::MultiPoleFilter;
+    constexpr std::array<FilterSlope, 5> slopes{FilterSlope::Slope12dB, FilterSlope::Slope24dB,
+                                                FilterSlope::Slope48dB, FilterSlope::Slope72dB,
+                                                FilterSlope::Slope96dB};
+    const auto measureGainDb = [](MultiPoleFilter &filter, double sr, double freqHz) {
+        filter.reset();
+        const int lat = filter.latencySamples();
+        const int settle = lat + static_cast<int>(std::ceil(sr * 0.20));
+        const int periodSamples = static_cast<int>(std::round(sr / freqHz)) * 4;
+        const int window = std::max(periodSamples, static_cast<int>(sr * 0.15));
+        const int total = settle + window;
+        const double omega = 2.0 * std::numbers::pi * freqHz / sr;
+        double re = 0.0;
+        double im = 0.0;
+        for (int i = 0; i < total; ++i) {
+            const float x = static_cast<float>(std::sin(omega * static_cast<double>(i)));
+            const float y = filter.processSample(0, x);
+            if (i >= settle) {
+                re += static_cast<double>(y) * std::cos(omega * static_cast<double>(i));
+                im += static_cast<double>(y) * std::sin(omega * static_cast<double>(i));
+            }
+        }
+        const double amp = 2.0 * std::hypot(re, im) / static_cast<double>(window);
+        return 20.0 * std::log10(std::max(amp, 1e-12));
+    };
+
+    for (double sr : {32000.0, 44100.0, 48000.0, 96000.0, 192000.0}) {
+        MultiPoleFilter impulseFilter{FilterType::HighPass};
+        impulseFilter.setLinearPhaseSubCut(true);
+        impulseFilter.setCutoff(20.0);
+        impulseFilter.setSlope(FilterSlope::Slope72dB);
+        impulseFilter.prepare(sr);
+        const int lat = impulseFilter.latencySamples();
+        require(lat > 0, "linear-phase HP latency missing");
+        int peakIdx = 0;
+        float peakVal = 0.0f;
+        for (int i = 0; i < lat * 2; ++i) {
+            const float y = std::abs(impulseFilter.processSample(0, i == 0 ? 1.0f : 0.0f));
+            if (y > peakVal) {
+                peakVal = y;
+                peakIdx = i;
+            }
+        }
+        require(peakIdx == lat, "linear-phase HP impulse peak misaligned from latencySamples");
+
+        impulseFilter.reset();
+        float dcTail = 0.0f;
+        const int dcLen = lat * 2 + static_cast<int>(sr * 0.25);
+        for (int i = 0; i < dcLen; ++i) {
+            const float y = impulseFilter.processSample(0, 1.0f);
+            if (i >= dcLen - 256)
+                dcTail = std::max(dcTail, std::abs(y));
+        }
+        require(dcTail < 1e-5f, "linear-phase HP does not attenuate DC");
+
+        for (double fc : {20.0, 30.0, 100.0, 200.0}) {
+            double prevSubDb = 100.0;
+            for (size_t si = 0; si < slopes.size(); ++si) {
+                MultiPoleFilter f{FilterType::HighPass};
+                f.setLinearPhaseSubCut(true);
+                f.setCutoff(fc);
+                f.setSlope(slopes[si]);
+                f.prepare(sr);
+                const double atFc = measureGainDb(f, sr, fc);
+                require(std::abs(atFc + 3.01) <= 0.5, "linear-phase HP cutoff deviates from -3 dB");
+                if (si >= 1) {
+                    const double at2Fc = measureGainDb(f, sr, 2.0 * fc);
+                    require(at2Fc >= -0.5 && at2Fc <= 0.2, "linear-phase HP passband droop at 2x cutoff");
+                }
+                const double atHalf = measureGainDb(f, sr, 0.5 * fc);
+                require(atHalf < prevSubDb, "linear-phase HP slopes are not monotonic at 0.5x cutoff");
+                prevSubDb = atHalf;
+            }
+        }
+    }
+
+    // Check aliasing fold-back near decRate (1500 Hz at 48 kHz).
+    const auto measureAliasDb = [](double fc, double inHz, double aliasHz) {
+        MultiPoleFilter f{FilterType::HighPass};
+        f.setLinearPhaseSubCut(true);
+        f.setCutoff(fc);
+        f.setSlope(FilterSlope::Slope96dB);
+        f.prepare(48000.0);
+        const int settle = f.latencySamples() + 4800;
+        constexpr int window = 24000;
+        const double wIn = 2.0 * std::numbers::pi * inHz / 48000.0;
+        const double wAl = 2.0 * std::numbers::pi * aliasHz / 48000.0;
+        double re = 0.0;
+        double im = 0.0;
+        for (int i = 0; i < settle + window; ++i) {
+            const float y = f.processSample(0, static_cast<float>(std::sin(wIn * i)));
+            if (i >= settle) {
+                re += static_cast<double>(y) * std::cos(wAl * i);
+                im += static_cast<double>(y) * std::sin(wAl * i);
+            }
+        }
+        const double amp = 2.0 * std::hypot(re, im) / static_cast<double>(window);
+        return 20.0 * std::log10(std::max(amp, 1e-12));
+    };
+    require(measureAliasDb(200.0, 1300.0, 200.0) < -70.0, "1300 Hz aliases to 200 Hz");
+    require(measureAliasDb(200.0, 1400.0, 100.0) < -70.0, "1400 Hz aliases to 100 Hz");
+    require(measureAliasDb(20.0, 1480.0, 20.0) < -70.0, "1480 Hz aliases to 20 Hz");
+    std::cout << "PASS linear-phase HP response, slopes, DC, impulse alignment, and aliasing\n";
+}
+
+static void checkTruePeakGuardZeroReserve() {
+    constexpr double sr = 48000.0;
+    {
+        wall::TruePeakGuard guard;
+        guard.prepare(sr);
+        float minGain = 1.0f;
+        for (int i = 0; i < 256; ++i) {
+            float l = i == 0 ? 1.0f : 0.0f;
+            float r = l;
+            guard.process(l, r, 1.0f, true);
+            if (i == wall::TruePeakGuard::delaySamples)
+                minGain = std::abs(l);
+        }
+        require(minGain >= 0.99998f, "TruePeakGuard falsely ducks a single 0 dBFS impulse");
+    }
+    for (double ratio : {0.25, 0.45}) {
+        wall::TruePeakGuard guard;
+        guard.prepare(sr);
+        constexpr int total = 4096;
+        constexpr int ramp = 256;
+        std::vector<float> out(total, 0.0f);
+        float tailPeak = 0.0f;
+        for (int i = 0; i < total; ++i) {
+            const double env = i < ramp ? 0.5 * (1.0 - std::cos(std::numbers::pi * i / ramp)) : 1.0;
+            float l = static_cast<float>(env * std::sin(2.0 * std::numbers::pi * ratio * i));
+            float r = l;
+            guard.process(l, r, 1.0f, true);
+            out[static_cast<size_t>(i)] = l;
+            if (i >= 2048)
+                tailPeak = std::max(tailPeak, std::abs(l));
+        }
+        require(tailPeak >= 0.9999f, "TruePeakGuard falsely ducks a legal 0 dBTP sine");
+        require(checks::reconstructedPeak(std::vector<float>(out.begin() + 2048, out.end())) <= 1.0005f,
+                "TruePeakGuard output exceeds 0 dBTP");
+    }
+    std::cout << "PASS TruePeakGuard avoids wrap-around phantom overshoot\n";
+}
+
+static void check24BitDitherPrecision() {
+    for (double sr : {44100.0, 48000.0}) {
+        WallProcessor proc;
+        WallProcessor refProc;
+        checks::neutral(proc);
+        checks::neutral(refProc);
+        set(proc, "dither", 1.0f);
+        set(refProc, "dither", 0.0f);
+        proc.prepareToPlay(sr, 256);
+        refProc.prepareToPlay(sr, 256);
+        const int lat = proc.getLatencySamples();
+        constexpr int fftLen = 16384;
+        const int skip = lat + 1024;
+        const int total = skip + fftLen;
+        std::vector<float> in(static_cast<size_t>(total), 0.0f);
+        for (int i = 0; i < total; ++i)
+            in[static_cast<size_t>(i)] = static_cast<float>(0.89 * std::sin(2.0 * std::numbers::pi * 997.0 * i / sr));
+        const auto out = checks::render(proc, in, 256);
+        const auto refOut = checks::render(refProc, in, 256);
+        constexpr double scale = 8388608.0;
+        std::vector<double> err(fftLen, 0.0);
+        double sumSq = 0.0;
+        for (int i = 0; i < fftLen; ++i) {
+            const double e = (static_cast<double>(out[static_cast<size_t>(skip + i)])
+                            - static_cast<double>(refOut[static_cast<size_t>(skip + i)])) * scale;
+            err[static_cast<size_t>(i)] = e;
+            sumSq += e * e;
+        }
+        const double rmsLsb = std::sqrt(sumSq / static_cast<double>(fftLen));
+        // Measure 1-4.5 kHz noise floor using a Hann-windowed DFT (spacing ~2.7-2.9 Hz).
+        double bandPower = 0.0;
+        int bins = 0;
+        const int binLo = static_cast<int>(std::ceil(1000.0 * fftLen / sr));
+        const int binHi = static_cast<int>(std::floor(4500.0 * fftLen / sr));
+        for (int b = binLo; b <= binHi; b += 8) {
+            double re = 0.0;
+            double im = 0.0;
+            const double w = 2.0 * std::numbers::pi * static_cast<double>(b) / static_cast<double>(fftLen);
+            for (int n = 0; n < fftLen; ++n) {
+                const double win = 0.5 - 0.5 * std::cos(2.0 * std::numbers::pi * n / fftLen);
+                const double v = err[static_cast<size_t>(n)] * win;
+                re += v * std::cos(w * n);
+                im += v * std::sin(w * n);
+            }
+            const double norm = static_cast<double>(fftLen) * 0.5;
+            bandPower += (re * re + im * im) / (norm * norm);
+            ++bins;
+        }
+        const double meanBinDb = 10.0 * std::log10(std::max(bandPower / std::max(bins, 1), 1e-20));
+        require(rmsLsb < 2.15 && meanBinDb < -60.5, "24-bit LWV dither loses sub-LSB precision above -6 dBFS");
+    }
+    std::cout << "PASS 24-bit LWV dither double-precision feedback\n";
+}
+
 int main(int argc, char **argv) {
     juce::ScopedJuceInitialiser_GUI gui;
     try {
         checkMidiCcMapping();
+        checkLinearPhaseHighPass();
+        checkTruePeakGuardZeroReserve();
+        check24BitDitherPrecision();
         checks::latencyAndTargets();
         checks::suiteBehavior();
         checks::typedValues();
@@ -83,7 +286,8 @@ int main(int argc, char **argv) {
             set(linHp, "highpass_hz", 30.0f);
             set(linHp, "highpass_slope", 3.0f);
             linHp.prepareToPlay(48000, 256);
-            std::vector<float> sq(16000, 0.0f);
+            const int hpLatency = linHp.getLatencySamples();
+            std::vector<float> sq(static_cast<size_t>(2 * hpLatency + 8000), 0.0f);
             float maxIn = 0.0f;
             int idx = 0;
             while (idx < static_cast<int>(sq.size())) {
@@ -100,7 +304,7 @@ int main(int argc, char **argv) {
             std::ranges::for_each(sq, [maxIn](float &v) { v *= .70f / maxIn; });
             const auto filteredSq = checks::render(linHp, sq, 256);
             float maxOut = 0.0f;
-            size_t tailIdx = 8000;
+            size_t tailIdx = static_cast<size_t>(2 * hpLatency);
             while (tailIdx < filteredSq.size()) {
                 maxOut = std::max(maxOut, std::abs(filteredSq[tailIdx]));
                 ++tailIdx;

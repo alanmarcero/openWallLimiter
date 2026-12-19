@@ -93,9 +93,26 @@ class TruePeakGuard {
                     if (mag > mags[bestPhase]) bestPhase = phase;
                     ++phase;
                 }
-                const double y0 = mags[(bestPhase + 15) & 15];
+                // Avoid wrapping phase 0 and 15 within the same sample (15/16 sample apart).
+                double y0 = 0.0;
+                if (bestPhase > 0) {
+                    y0 = mags[bestPhase - 1];
+                } else {
+                    const auto &prevKernel = kernels[15];
+                    double v = 0.0;
+                    int k = 0;
+                    while (k < 64) {
+                        v += prevKernel[size_t(k)] *
+                             double(audio[ch][size_t((position - 1 - k + delaySamples) & (delaySamples - 1))]);
+                        ++k;
+                    }
+                    y0 = std::abs(v);
+                }
                 const double y1 = mags[bestPhase];
-                const double y2 = mags[(bestPhase + 1) & 15];
+                // Phase 0 at position + 1 is the integer sample at lag 31.
+                const double y2 = bestPhase < 15
+                    ? mags[bestPhase + 1]
+                    : std::abs(double(audio[ch][size_t((position - 31 + delaySamples) & (delaySamples - 1))]));
                 const double denom = 2.0 * (2.0 * y1 - y0 - y2);
                 double refined = y1;
                 if (denom > 1e-12 && y1 >= y0 && y1 >= y2)

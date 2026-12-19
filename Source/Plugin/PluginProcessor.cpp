@@ -184,7 +184,7 @@ void WallProcessor::prepareToPlay(double sr, int block) {
     dryDelay.setMaximumDelayInSamples(latency + 4);
     dryDelay.prepare(spec);
     dryDelay.setDelay(float(latency));
-    std::ranges::for_each(ditherError, [](auto &err) { err.fill(0.0f); });
+    std::ranges::for_each(ditherError, [](auto &err) { err.fill(0.0); });
     meter.prepare(sr, channels);
     peakMeter = std::make_unique<Oversampler>(size_t(channels), 2, Oversampler::filterHalfBandFIREquiripple,
                                               true, true);
@@ -215,7 +215,7 @@ void WallProcessor::reset() {
     for (auto &f : filters)
         f.reset();
     tiltState = {0.0f, 0.0f};
-    std::ranges::for_each(ditherError, [](auto &err) { err.fill(0.0f); });
+    std::ranges::for_each(ditherError, [](auto &err) { err.fill(0.0); });
     dryDelay.reset();
     peakGuard.reset();
     if (peakMeter)
@@ -370,11 +370,11 @@ void WallProcessor::processChunk(juce::AudioBuffer<float> &buffer, int offset, i
     deltaMix.setTargetValue(deltaOn ? 1.f : 0.f);
     const float ceiling = juce::Decibels::decibelsToGain(value(1));
     const int dither = int(value(9));
-    const float scale = dither == 1 ? 8388608.f : 32768.f;
-    const float maxCode = std::floor(ceiling * scale);
+    const double scale = dither == 1 ? 8388608.0 : 32768.0;
+    const double maxCode = std::floor(double(ceiling) * scale);
     // Lipshitz, Wannamaker & Vanderkooy 5-tap F-weighted psychoacoustic noise-shaping coefficients.
-    constexpr std::array<float, 5> lipshitz{2.033f, -2.165f, 1.959f, -1.590f, 0.6149f};
-    constexpr std::array<float, 5> lowRateShape{0.5f, 0.0f, 0.0f, 0.0f, 0.0f};
+    constexpr std::array<double, 5> lipshitz{2.033, -2.165, 1.959, -1.590, 0.6149};
+    constexpr std::array<double, 5> lowRateShape{0.5, 0.0, 0.0, 0.0, 0.0};
     const auto &shaper = preparedRate >= 32000.0 ? lipshitz : lowRateShape;
 
     int i = 0;
@@ -399,18 +399,18 @@ void WallProcessor::processChunk(juce::AudioBuffer<float> &buffer, int offset, i
             float wet = std::clamp(protectedSample[size_t(c)], -ceiling, ceiling);
             if (dither > 0) {
                 auto &err = ditherError[size_t(c)];
-                const float feedback = shaper[0] * err[0] + shaper[1] * err[1] + shaper[2] * err[2]
-                                     + shaper[3] * err[3] + shaper[4] * err[4];
-                const float target = wet * scale - feedback;
-                const float tpdf = randomUnit() - randomUnit();
-                const float code = std::clamp(std::round(target + tpdf), -maxCode, maxCode);
-                const float nextErr = std::clamp(code - target, -1.5f, 1.5f);
+                const double feedback = shaper[0] * err[0] + shaper[1] * err[1] + shaper[2] * err[2]
+                                      + shaper[3] * err[3] + shaper[4] * err[4];
+                const double target = double(wet) * scale - feedback;
+                const double tpdf = double(randomUnit()) - double(randomUnit());
+                const double code = std::clamp(std::round(target + tpdf), -maxCode, maxCode);
+                const double nextErr = std::clamp(code - target, -1.5, 1.5);
                 err[4] = err[3];
                 err[3] = err[2];
                 err[2] = err[1];
                 err[1] = err[0];
                 err[0] = nextErr;
-                wet = code / scale;
+                wet = float(code / scale);
             }
             // Meters read the limiter output before Gain match, Delta and Bypass change what you hear.
             metering.setSample(c, i, wet);

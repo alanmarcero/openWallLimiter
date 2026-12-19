@@ -188,6 +188,33 @@ void stereo() {
     require(left == mono && right == mono, "dual mono matches mono");
 }
 
+void dualBandSubShareAligned() {
+    wall::Settings s;
+    s.ceilingDb = 0;
+    s.stereoLink = 0;
+    s.releaseLink = 0;
+    wall::Limiter limiter;
+    limiter.prepare(48000, 2);
+    limiter.setSettings(s);
+    const int lat = limiter.latencySamples();
+    const int total = 2 * lat;
+    std::vector<float> left(static_cast<std::size_t>(total)), right(static_cast<std::size_t>(total));
+    constexpr double twoPi = 2.0 * 3.14159265358979323846;
+    for (int i = 0; i < total; ++i) {
+        const auto idx = static_cast<std::size_t>(i);
+        right[idx] = static_cast<float>(2.0 * std::sin(twoPi * 50.0 * i / 48000.0));
+        const double lFreq = i < lat ? 4000.0 : 50.0;
+        left[idx] = static_cast<float>(0.2 * std::sin(twoPi * lFreq * i / 48000.0));
+    }
+    limiter.process(left.data(), right.data(), total);
+    float peakHf = 0.0f;
+    for (int i = lat + 32; i < total - 32; ++i)
+        peakHf = std::max(peakHf, std::abs(left[static_cast<std::size_t>(i)]));
+    // Undelayed subShareIn would pull the delayed 4 kHz segment down by ~5.1 dB.
+    require(std::abs(20.0 * std::log10(static_cast<double>(peakHf) / 0.2)) < 0.05,
+            "delayed high band is not pre-ducked by future sub energy");
+}
+
 void stereoReleaseLink() {
     int reportedLatency = 0;
     auto renderRight = [&](float releaseLink) {
@@ -637,6 +664,7 @@ int main() {
     ceilingAndLatency();
     partitionAndReset();
     stereo();
+    dualBandSubShareAligned();
     stereoReleaseLink();
     silenceInvalidAndAllocation();
     driveUpwardModesAndRelease();

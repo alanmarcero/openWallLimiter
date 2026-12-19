@@ -4,6 +4,25 @@
 #include <numbers>
 
 namespace analog_master::core {
+namespace {
+double evalSymmetricMagnitude(const double* center, int half, double omega) noexcept {
+    const double stepC = std::cos(omega);
+    const double stepS = std::sin(omega);
+    double c = 1.0;
+    double s = 0.0;
+    double acc = center[0];
+    int m = 1;
+    while (m <= half) {
+        const double nextC = c * stepC - s * stepS;
+        const double nextS = s * stepC + c * stepS;
+        c = nextC;
+        s = nextS;
+        acc += 2.0 * center[m] * c;
+        ++m;
+    }
+    return acc;
+}
+} // namespace
 
 MultiPoleFilter::MultiPoleFilter(FilterType type)
     : type_(type) {
@@ -24,15 +43,17 @@ void MultiPoleFilter::prepare(double sampleRate) noexcept {
     if (sampleRate_ > 72000.0 && sampleRate_ <= 144000.0) decimRatio_ = 64;
     if (sampleRate_ > 144000.0) decimRatio_ = 128;
 
-    decHalf_ = 2 * decimRatio_;
-    firDelay_ = (kSubHalf + 6) * decimRatio_;
+    decHalf_ = kDecHalfMult * decimRatio_;
+    const double decRate = sampleRate_ / static_cast<double>(std::max(decimRatio_, 1));
+    subHalf_ = std::clamp(static_cast<int>(std::round(0.128 * decRate)), 128, kMaxSubHalf);
+    firDelay_ = (subHalf_ + kDecHalfMult + 4) * decimRatio_;
     std::size_t ringSize = 256;
     const auto required = static_cast<std::size_t>(firDelay_ + 2 * decHalf_ + 16);
     while (ringSize < required) ringSize <<= 1;
     inMask_ = ringSize - 1;
     std::ranges::for_each(linearChannels_, [ringSize](LinearChannel& ch) { ch.inRing.resize(ringSize, 0.0); });
 
-    // Precompute Blackman-sinc anti-aliasing decimator taps.
+    // Precompute 4-term Blackman-Harris sinc anti-aliasing decimator taps.
     const int decLen = 2 * decHalf_ + 1;
     decTaps_.resize(static_cast<std::size_t>(decLen));
     double decSum = 0.0;
@@ -43,7 +64,9 @@ void MultiPoleFilter::prepare(double sampleRate) noexcept {
         if (std::abs(t) >= 1e-12)
             sinc = std::sin(std::numbers::pi * t) / (std::numbers::pi * t);
         const double u = static_cast<double>(k) / static_cast<double>(2 * decHalf_);
-        const double win = .42 - .50 * std::cos(2.0 * std::numbers::pi * u) + .08 * std::cos(4.0 * std::numbers::pi * u);
+        const double win = 0.35875 - 0.48829 * std::cos(2.0 * std::numbers::pi * u)
+                         + 0.14128 * std::cos(4.0 * std::numbers::pi * u)
+                         - 0.01168 * std::cos(6.0 * std::numbers::pi * u);
         decTaps_[static_cast<std::size_t>(k)] = sinc * win;
         decSum += decTaps_[static_cast<std::size_t>(k)];
         ++k;
@@ -77,20 +100,20 @@ void MultiPoleFilter::prepare(double sampleRate) noexcept {
         ++p;
     }
 
-    // Precompute inverse cosine transform basis for real-time sub-cut updates without trig calls.
-    constexpr int dftSize = 2 * kDftHalf;
+    // Precompute Hann window and radix-2 FFT twiddles for fast real-time sub-cut updates.
+    subWin_.fill(0.0);
     int m = 0;
-    while (m <= kSubHalf) {
-        const double hann = .5 + .5 * std::cos(std::numbers::pi * static_cast<double>(m) / static_cast<double>(kSubHalf + 1));
-        int bin = 0;
-        while (bin <= kDftHalf) {
-            const bool endpoint = bin == 0 || bin == kDftHalf;
-            const double weight = endpoint ? 1.0 : 2.0;
-            const double c = std::cos(2.0 * std::numbers::pi * static_cast<double>(bin * m) / static_cast<double>(dftSize));
-            cosBasis_[static_cast<std::size_t>(m)][static_cast<std::size_t>(bin)] = (hann * weight * c) / static_cast<double>(dftSize);
-            ++bin;
-        }
+    while (m <= subHalf_) {
+        subWin_[static_cast<std::size_t>(m)] =
+            0.5 + 0.5 * std::cos(std::numbers::pi * static_cast<double>(m) / static_cast<double>(subHalf_ + 1));
         ++m;
+    }
+    int tw = 0;
+    while (tw < kDftHalf) {
+        const double angle = 2.0 * std::numbers::pi * static_cast<double>(tw) / static_cast<double>(kDftSize);
+        twiddleCos_[static_cast<std::size_t>(tw)] = std::cos(angle);
+        twiddleSin_[static_cast<std::size_t>(tw)] = std::sin(angle);
+        ++tw;
     }
 
     reset();
@@ -157,48 +180,128 @@ void MultiPoleFilter::updateCoefficients() noexcept {
     updateCoefficientsForFrequency(currentCutoffHz_);
 }
 
-void MultiPoleFilter::updateCoefficientsForFrequency(double cutoffHz) noexcept {
-    const int order = slopeToOrder(slope_);
-    if (linearPhase_ && type_ == FilterType::HighPass) {
-        const double decRate = sampleRate_ / static_cast<double>(std::max(decimRatio_, 1));
-        const double safeFc = std::clamp(cutoffHz, 5.0, .42 * decRate);
-        constexpr int dftSize = 2 * kDftHalf;
+void MultiPoleFilter::inverseRealEvenFft(const std::array<double, kDftHalf + 1>& spec) noexcept {
+    fftRe_[0] = spec[0];
+    fftRe_[static_cast<std::size_t>(kDftHalf)] = spec[static_cast<std::size_t>(kDftHalf)];
+    int bin = 1;
+    while (bin < kDftHalf) {
+        const double v = spec[static_cast<std::size_t>(bin)];
+        fftRe_[static_cast<std::size_t>(bin)] = v;
+        fftRe_[static_cast<std::size_t>(kDftSize - bin)] = v;
+        ++bin;
+    }
+    fftIm_.fill(0.0);
 
-        std::array<double, kDftHalf + 1> lpSpec{};
-        lpSpec[0] = 1.0;
-        int bin = 1;
-        while (bin <= kDftHalf) {
-            const double freq = static_cast<double>(bin) * decRate / static_cast<double>(dftSize);
-            const double ratio = safeFc / freq;
-            double ratioPow = 1.0;
-            int p = 0;
-            while (p < 2 * order) {
-                ratioPow *= ratio;
-                ++p;
-            }
-            const double hpMag = 1.0 / std::sqrt(1.0 + ratioPow);
-            lpSpec[static_cast<std::size_t>(bin)] = 1.0 - hpMag;
-            ++bin;
+    int i = 1;
+    int j = 0;
+    while (i < kDftSize) {
+        int bit = kDftHalf;
+        while (j & bit) {
+            j ^= bit;
+            bit >>= 1;
         }
+        j ^= bit;
+        if (i < j) {
+            std::swap(fftRe_[static_cast<std::size_t>(i)], fftRe_[static_cast<std::size_t>(j)]);
+            std::swap(fftIm_[static_cast<std::size_t>(i)], fftIm_[static_cast<std::size_t>(j)]);
+        }
+        ++i;
+    }
 
-        double tapSum = 0.0;
-        int m = 0;
-        while (m <= kSubHalf) {
-            const auto& basisRow = cosBasis_[static_cast<std::size_t>(m)];
-            double acc = 0.0;
+    int half = 1;
+    while (half < kDftSize) {
+        const int step = half << 1;
+        const int twStride = kDftHalf / half;
+        int start = 0;
+        while (start < kDftSize) {
             int k = 0;
-            while (k <= kDftHalf) {
-                acc += lpSpec[static_cast<std::size_t>(k)] * basisRow[static_cast<std::size_t>(k)];
+            while (k < half) {
+                const auto twIdx = static_cast<std::size_t>(k * twStride);
+                const double wr = twiddleCos_[twIdx];
+                const double wi = twiddleSin_[twIdx];
+                const auto idx0 = static_cast<std::size_t>(start + k);
+                const auto idx1 = static_cast<std::size_t>(start + k + half);
+                const double tr = wr * fftRe_[idx1] - wi * fftIm_[idx1];
+                const double ti = wr * fftIm_[idx1] + wi * fftRe_[idx1];
+                fftRe_[idx1] = fftRe_[idx0] - tr;
+                fftIm_[idx1] = fftIm_[idx0] - ti;
+                fftRe_[idx0] += tr;
+                fftIm_[idx0] += ti;
                 ++k;
             }
-            subTaps_[static_cast<std::size_t>(kSubHalf - m)] = acc;
-            subTaps_[static_cast<std::size_t>(kSubHalf + m)] = acc;
-            const double pairAcc = 2.0 * acc;
-            tapSum += m == 0 ? acc : pairAcc;
-            ++m;
+            start += step;
         }
-        if (std::abs(tapSum) > 1e-18) {
-            std::ranges::for_each(subTaps_, [tapSum](double& v) { v /= tapSum; });
+        half = step;
+    }
+}
+
+void MultiPoleFilter::designSubTaps(double designFc, double decRate, int order) noexcept {
+    std::array<double, kDftHalf + 1> lpSpec{};
+    lpSpec[0] = 1.0;
+    int bin = 1;
+    while (bin <= kDftHalf) {
+        const double freq = static_cast<double>(bin) * decRate / static_cast<double>(kDftSize);
+        const double ratio = designFc / freq;
+        double hpMag = 0.0;
+        if (ratio <= 1e4) {
+            const double ratioPow = std::pow(ratio, static_cast<double>(2 * order));
+            if (std::isfinite(ratioPow))
+                hpMag = 1.0 / std::sqrt(1.0 + ratioPow);
+        }
+        lpSpec[static_cast<std::size_t>(bin)] = 1.0 - hpMag;
+        ++bin;
+    }
+
+    inverseRealEvenFft(lpSpec);
+
+    constexpr double invDftSize = 1.0 / static_cast<double>(kDftSize);
+    double tapSum = 0.0;
+    int m = 0;
+    while (m <= subHalf_) {
+        const auto mu = static_cast<std::size_t>(m);
+        const double acc = fftRe_[mu] * invDftSize * subWin_[mu];
+        subTaps_[static_cast<std::size_t>(subHalf_ - m)] = acc;
+        subTaps_[static_cast<std::size_t>(subHalf_ + m)] = acc;
+        tapSum += m == 0 ? acc : 2.0 * acc;
+        ++m;
+    }
+    if (std::abs(tapSum) > 1e-18) {
+        const int subLen = 2 * subHalf_ + 1;
+        int l = 0;
+        while (l < subLen) {
+            subTaps_[static_cast<std::size_t>(l)] /= tapSum;
+            ++l;
+        }
+    }
+}
+
+void MultiPoleFilter::updateCoefficientsForFrequency(double cutoffHz) noexcept {
+    const int order = slopeToOrder(slope_);
+    if (linearPhase_ && type_ == FilterType::HighPass && !decTaps_.empty()) {
+        const double decRate = sampleRate_ / static_cast<double>(std::max(decimRatio_, 1));
+        const double safeFc = std::clamp(cutoffHz, 5.0, .42 * decRate);
+        const double hDecFc = evalSymmetricMagnitude(
+            decTaps_.data() + decHalf_, decHalf_, 2.0 * std::numbers::pi * safeFc / sampleRate_);
+        const double omegaFc = 2.0 * std::numbers::pi * safeFc / decRate;
+        const double targetLp = 1.0 - (1.0 / std::numbers::sqrt2);
+
+        designSubTaps(safeFc, decRate, order);
+        const double hSubFc = evalSymmetricMagnitude(subTaps_.data() + subHalf_, subHalf_, omegaFc);
+        // Compensate the slight upward -3 dB bias caused by windowing 1 - |H_hp| around fc.
+        if (hDecFc > targetLp && std::abs(hDecFc * hSubFc - targetLp) > 0.005) {
+            double lo = 0.65 * safeFc;
+            double hi = std::min(1.08 * safeFc, 0.44 * decRate);
+            int iter = 0;
+            while (iter < 6) {
+                const double mid = 0.5 * (lo + hi);
+                designSubTaps(mid, decRate, order);
+                const double lpAtFc = hDecFc * evalSymmetricMagnitude(subTaps_.data() + subHalf_, subHalf_, omegaFc);
+                if (lpAtFc > targetLp)
+                    hi = mid;
+                else
+                    lo = mid;
+                ++iter;
+            }
         }
     }
     FilterDesign design{};
@@ -246,9 +349,10 @@ float MultiPoleFilter::processLinearPhaseSample(int channel, float sample, float
         ch.decRing[ch.decPos] = decVal;
 
         double subVal = 0.0;
+        const int subLen = 2 * subHalf_ + 1;
         int l = 0;
-        while (l < kSubTaps) {
-            subVal += subTaps_[static_cast<std::size_t>(l)] * ch.decRing[(ch.decPos - static_cast<std::size_t>(l)) & 63];
+        while (l < subLen) {
+            subVal += subTaps_[static_cast<std::size_t>(l)] * ch.decRing[(ch.decPos - static_cast<std::size_t>(l)) & kDecRingMask];
             ++l;
         }
         ch.upRing[ch.upPos] = subVal;
@@ -266,7 +370,7 @@ float MultiPoleFilter::processLinearPhaseSample(int channel, float sample, float
     ++ch.phase;
     if (ch.phase == decimRatio_) {
         ch.phase = 0;
-        ch.decPos = (ch.decPos + 1) & 63;
+        ch.decPos = (ch.decPos + 1) & kDecRingMask;
         ch.upPos = (ch.upPos + 1) & 15;
     }
     return static_cast<float>(delayed - static_cast<double>(wetMix) * lp);

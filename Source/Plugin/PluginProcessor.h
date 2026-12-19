@@ -133,7 +133,7 @@ class WallProcessor final : public juce::AudioProcessor {
     wall::TruePeakGuard peakGuard;
     juce::SmoothedValue<float> bypassMix, matchGain, deltaMix;
     std::array<float, 2> tiltState{0.0f, 0.0f};
-    std::array<std::array<float, 5>, 2> ditherError{};
+    std::array<std::array<double, 5>, 2> ditherError{};
     std::atomic<bool> meterReset{false}, truePeakReset{false};
     int channels = 2, chunkSize = 512, latency = 0, pathLatency = 0, currentPath = 2, nextPath = -1, warmup = 0,
         fade = 0, fadeLength = 960;

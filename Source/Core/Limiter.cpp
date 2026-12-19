@@ -160,6 +160,7 @@ void Limiter::prepare(double sampleRate, int channels) {
         channel.audio.resize(static_cast<std::size_t>(latency_));
         channel.audioSub.resize(static_cast<std::size_t>(latency_));
         channel.allowances.resize(static_cast<std::size_t>(latency_));
+        channel.subShares.resize(static_cast<std::size_t>(latency_));
         setupEnvelope(channel.envelope);
         channel.kFilter[0].set(shelf[0], shelf[1], shelf[2], shelf[3], shelf[4]);
         channel.kFilter[1].set(rlb[0], rlb[1], rlb[2], rlb[3], rlb[4]);
@@ -198,6 +199,7 @@ void Limiter::reset() noexcept {
         std::fill(channel.audio.begin(), channel.audio.end(), 0);
         std::fill(channel.audioSub.begin(), channel.audioSub.end(), 0);
         std::fill(channel.allowances.begin(), channel.allowances.end(), 1);
+        std::fill(channel.subShares.begin(), channel.subShares.end(), 0);
         channel.envelope.reset();
         channel.kFilter[0].reset();
         channel.kFilter[1].reset();
@@ -546,12 +548,13 @@ void Limiter::process(float* left, float* right, int samples) noexcept {
             const double delayed = channel.audio[position_];
             const double delayedSub = channel.audioSub[position_];
             const double delayedAllowance = channel.allowances[position_];
-            const double subDom = subShareIn[idx];
+            const double subDom = channel.subShares[position_];
             const double chGain = std::min(hiGains[idx], 1.0 - subDom * (1.0 - appliedSubGain));
             minimumGain = std::min(minimumGain, std::min(chGain, appliedSubGain));
             channel.audio[position_] = input[idx];
             channel.audioSub[position_] = sub[idx];
             channel.allowances[position_] = allowance[idx];
+            channel.subShares[position_] = subShareIn[idx];
             const double combined = delayedSub * appliedSubGain + (delayed - delayedSub) * chGain;
             const auto output = static_cast<float>(shape(combined, delayedAllowance));
             if (c == 0) left[i] = output;

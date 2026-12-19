@@ -39,19 +39,25 @@ public:
     void processBlock(float* const* channelData, int numChannels, int numSamples) noexcept;
 
 private:
-    static constexpr int kSubHalf = 18;
-    static constexpr int kSubTaps = 2 * kSubHalf + 1;
-    static constexpr int kDftHalf = 128;
+    static constexpr int kMaxSubHalf = 256;
+    static constexpr int kMaxSubTaps = 2 * kMaxSubHalf + 1;
+    static constexpr int kDecRingSize = 1024;
+    static constexpr std::size_t kDecRingMask = kDecRingSize - 1;
+    static constexpr int kDftHalf = 512;
+    static constexpr int kDftSize = 2 * kDftHalf;
+    static constexpr int kDecHalfMult = 6;
 
     struct LinearChannel {
         std::vector<double> inRing;
-        std::array<double, 64> decRing{};
+        std::array<double, kDecRingSize> decRing{};
         std::array<double, 16> upRing{};
         std::size_t inPos = 0, decPos = 0, upPos = 0;
         int phase = 0;
     };
 
     float processLinearPhaseSample(int channel, float sample, float wetMix) noexcept;
+    void designSubTaps(double designFc, double decRate, int order) noexcept;
+    void inverseRealEvenFft(const std::array<double, kDftHalf + 1>& spec) noexcept;
     void updateCoefficients() noexcept;
     void updateCoefficientsForFrequency(double cutoffHz) noexcept;
 
@@ -66,12 +72,16 @@ private:
     float currentBypassGain_ = 1.0f; // 1.0 = active, 0.0 = bypassed
 
     int activeSections_ = 2;
-    int decimRatio_ = 32, decHalf_ = 64, firDelay_ = 0;
+    int decimRatio_ = 32, decHalf_ = 192, subHalf_ = 192, firDelay_ = 0;
     std::size_t inMask_ = 0;
     std::vector<double> decTaps_;
     std::vector<double> interpTaps_;
-    std::array<double, kSubTaps> subTaps_{};
-    std::vector<std::array<double, kDftHalf + 1>> cosBasis_{static_cast<std::size_t>(kSubHalf + 1)};
+    std::array<double, kMaxSubTaps> subTaps_{};
+    std::array<double, kMaxSubHalf + 1> subWin_{};
+    std::array<double, kDftSize> fftRe_{};
+    std::array<double, kDftSize> fftIm_{};
+    std::array<double, kDftHalf> twiddleCos_{};
+    std::array<double, kDftHalf> twiddleSin_{};
     std::array<LinearChannel, 2> linearChannels_{};
     std::array<std::array<BiquadFilter, kMaxSections>, 2> filters_{};
 };
