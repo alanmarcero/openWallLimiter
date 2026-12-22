@@ -49,7 +49,7 @@ private:
 
     struct LinearChannel {
         std::vector<double> inRing;
-        std::array<double, kDecRingSize> decRing{};
+        std::vector<double> decRing = std::vector<double>(kDecRingSize, 0.0);
         std::array<double, 16> upRing{};
         std::size_t inPos = 0, decPos = 0, upPos = 0;
         int phase = 0;
@@ -76,12 +76,12 @@ private:
     std::size_t inMask_ = 0;
     std::vector<double> decTaps_;
     std::vector<double> interpTaps_;
-    std::array<double, kMaxSubTaps> subTaps_{};
-    std::array<double, kMaxSubHalf + 1> subWin_{};
-    std::array<double, kDftSize> fftRe_{};
-    std::array<double, kDftSize> fftIm_{};
-    std::array<double, kDftHalf> twiddleCos_{};
-    std::array<double, kDftHalf> twiddleSin_{};
+    std::vector<double> subTaps_ = std::vector<double>(kMaxSubTaps, 0.0);
+    std::vector<double> subWin_ = std::vector<double>(kMaxSubHalf + 1, 0.0);
+    std::vector<double> fftRe_ = std::vector<double>(kDftSize, 0.0);
+    std::vector<double> fftIm_ = std::vector<double>(kDftSize, 0.0);
+    std::vector<double> twiddleCos_ = std::vector<double>(kDftHalf, 0.0);
+    std::vector<double> twiddleSin_ = std::vector<double>(kDftHalf, 0.0);
     std::array<LinearChannel, 2> linearChannels_{};
     std::array<std::array<BiquadFilter, kMaxSections>, 2> filters_{};
 };

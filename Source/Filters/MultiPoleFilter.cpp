@@ -101,7 +101,7 @@ void MultiPoleFilter::prepare(double sampleRate) noexcept {
     }
 
     // Precompute Hann window and radix-2 FFT twiddles for fast real-time sub-cut updates.
-    subWin_.fill(0.0);
+    std::fill(subWin_.begin(), subWin_.end(), 0.0);
     int m = 0;
     while (m <= subHalf_) {
         subWin_[static_cast<std::size_t>(m)] =
@@ -126,7 +126,7 @@ void MultiPoleFilter::reset() noexcept {
     });
     std::ranges::for_each(linearChannels_, [](LinearChannel& ch) {
         std::fill(ch.inRing.begin(), ch.inRing.end(), 0.0);
-        ch.decRing.fill(0.0);
+        std::fill(ch.decRing.begin(), ch.decRing.end(), 0.0);
         ch.upRing.fill(0.0);
         ch.inPos = ch.decPos = ch.upPos = 0;
         ch.phase = 0;
@@ -190,7 +190,7 @@ void MultiPoleFilter::inverseRealEvenFft(const std::array<double, kDftHalf + 1>&
         fftRe_[static_cast<std::size_t>(kDftSize - bin)] = v;
         ++bin;
     }
-    fftIm_.fill(0.0);
+    std::fill(fftIm_.begin(), fftIm_.end(), 0.0);
 
     int i = 1;
     int j = 0;
