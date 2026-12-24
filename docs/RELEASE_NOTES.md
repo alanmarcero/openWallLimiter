@@ -1,3 +1,8 @@
+# openWallLimiter 1.10.8
+
+- Input drive, Stereo width and Spectral tilt glide over 20 ms when they change. They stepped once per processing block.
+- Switch parameters restore as fully on or off when a session loads.
+
 # openWallLimiter 1.10.7
 
 - Raises the linear-phase high-pass resolution (up to 513 taps), so cutoffs from 20 to 200 Hz keep the sub-bass, the 12 to 96 dB/oct slopes stay distinct, and aliasing stays below -70 dB.
