@@ -49,6 +49,14 @@ if(OWL_BUILD_PLUGIN)
   target_compile_definitions(openWallLimiter PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
   target_link_libraries(openWallLimiter PRIVATE wall_core WallAssets juce::juce_audio_utils juce::juce_dsp
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+  if(APPLE)
+    # The JUCE build steps leave the bundle signatures invalid. Sign each bundle again last.
+    foreach(format IN LISTS OWL_FORMATS)
+      add_custom_command(TARGET openWallLimiter_${format} POST_BUILD
+        COMMAND codesign --force --deep --sign - "$<TARGET_BUNDLE_DIR:openWallLimiter_${format}>"
+        VERBATIM)
+    endforeach()
+  endif()
   if(BUILD_TESTING)
     add_executable(wall_plugin_tests Tests/PluginTests.cpp)
     target_link_libraries(wall_plugin_tests PRIVATE openWallLimiter wall_core WallAssets juce::juce_audio_utils juce::juce_dsp)
