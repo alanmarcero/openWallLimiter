@@ -403,6 +403,15 @@ int main(int argc, char **argv) {
         set(p, "input_gain", 3.5f);
         set(p, "stereo_width", 125.0f);
         set(p, "tone_tilt", 2.0f);
+        {
+            WallProcessor toggled, toggledRestored;
+            set(toggled, "delta", 1);
+            juce::MemoryBlock toggledState;
+            toggled.getStateInformation(toggledState);
+            toggledRestored.parameters.getParameter("delta")->setValueNotifyingHost(.6f);
+            toggledRestored.setStateInformation(toggledState.getData(), int(toggledState.getSize()));
+            require(toggledRestored.parameters.getParameter("delta")->getValue() == 1.f, "state restore leaves a raw host bool");
+        }
         juce::MemoryBlock state;
         p.getStateInformation(state);
         WallProcessor restored;

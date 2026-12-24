@@ -632,6 +632,10 @@ void WallProcessor::setStateInformation(const void *data, int size) {
     if (const auto mappings = tree.getChildWithName("MidiCcMappings"); mappings.isValid())
         tree.removeChild(mappings, nullptr);
     restoreTree(tree, false, {});
+    // replaceState skips a bool whose snapped value already matches, so a raw host value such as 0.6 stays.
+    for (auto *parameter : getParameters())
+        if (dynamic_cast<juce::AudioParameterBool *>(parameter) != nullptr && parameter->getValue() != std::round(parameter->getValue()))
+            parameter->setValue(std::round(parameter->getValue()));
     std::ranges::for_each(undoManagers, [](juce::UndoManager &history) { history.clearUndoHistory(); });
     if (program >= 0 && program < getNumPrograms())
         currentProgram = program;
