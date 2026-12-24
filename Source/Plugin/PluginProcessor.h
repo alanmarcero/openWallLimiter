@@ -131,7 +131,8 @@ class WallProcessor final : public juce::AudioProcessor {
     juce::AudioBuffer<float> input, dry, metering;
     Delay dryDelay;
     wall::TruePeakGuard peakGuard;
-    juce::SmoothedValue<float> bypassMix, matchGain, deltaMix;
+    juce::SmoothedValue<float> bypassMix, matchGain, deltaMix, widthSmooth, tiltSmooth;
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> inputGainSmooth;
     std::array<float, 2> tiltState{0.0f, 0.0f};
     std::array<std::array<double, 5>, 2> ditherError{};
     std::atomic<bool> meterReset{false}, truePeakReset{false};

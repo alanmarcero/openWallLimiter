@@ -195,6 +195,12 @@ void WallProcessor::prepareToPlay(double sr, int block) {
     bypassMix.setCurrentAndTargetValue(value(12));
     matchGain.setCurrentAndTargetValue(value(10) > .5f ? juce::Decibels::decibelsToGain(value(0)) : 1.f);
     deltaMix.setCurrentAndTargetValue(value(11));
+    inputGainSmooth.reset(sr, .02);
+    widthSmooth.reset(sr, .02);
+    tiltSmooth.reset(sr, .02);
+    inputGainSmooth.setCurrentAndTargetValue(juce::Decibels::decibelsToGain(value(21)));
+    widthSmooth.setCurrentAndTargetValue(value(22) * .01f);
+    tiltSmooth.setCurrentAndTargetValue(value(23));
     currentPath = std::clamp(int(value(7)), 0, 4);
     if (value(8) > .5f)
         currentPath = std::max(2, currentPath);
@@ -303,14 +309,19 @@ void WallProcessor::processChunk(juce::AudioBuffer<float> &buffer, int offset, i
     filters[1].setBypassed(value(18) < .5f);
     for (auto &f : filters)
         f.processBlock(input.getArrayOfWritePointers(), channels, n);
-    const float inputGain = juce::Decibels::decibelsToGain(value(21));
-    const float widthScale = value(22) * .01f;
-    const float tiltDb = value(23);
+    inputGainSmooth.setTargetValue(juce::Decibels::decibelsToGain(value(21)));
+    widthSmooth.setTargetValue(value(22) * .01f);
+    tiltSmooth.setTargetValue(value(23));
     const float tiltAlpha = float(1.0 - std::exp(-2.0 * 3.141592653589793 * 1200.0 / preparedRate));
-    const float tiltHighGain = juce::Decibels::decibelsToGain(tiltDb * .5f);
-    const float tiltLowGain = juce::Decibels::decibelsToGain(-tiltDb * .5f);
-    if (std::abs(inputGain - 1.f) > 1e-5f || std::abs(widthScale - 1.f) > 1e-5f || std::abs(tiltDb) > 1e-3f) {
+    if (inputGainSmooth.isSmoothing() || widthSmooth.isSmoothing() || tiltSmooth.isSmoothing()
+        || std::abs(inputGainSmooth.getTargetValue() - 1.f) > 1e-5f || std::abs(widthSmooth.getTargetValue() - 1.f) > 1e-5f
+        || std::abs(tiltSmooth.getTargetValue()) > 1e-3f) {
         for (int i = 0; i < n; ++i) {
+            const float inputGain = inputGainSmooth.getNextValue();
+            const float widthScale = widthSmooth.getNextValue();
+            const float tiltDb = tiltSmooth.getNextValue();
+            const float tiltHighGain = juce::Decibels::decibelsToGain(tiltDb * .5f);
+            const float tiltLowGain = juce::Decibels::decibelsToGain(-tiltDb * .5f);
             float l = input.getSample(0, i) * inputGain;
             float r = channels > 1 ? input.getSample(1, i) * inputGain : l;
             if (std::abs(tiltDb) > 1e-3f) {

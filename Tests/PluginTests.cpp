@@ -191,6 +191,47 @@ static void checkTruePeakGuardZeroReserve() {
     std::cout << "PASS TruePeakGuard avoids wrap-around phantom overshoot\n";
 }
 
+static void checkDriveWidthTiltGlide() {
+    double worst = 0.0;
+    for (const char *id : {"input_gain", "stereo_width", "tone_tilt"}) {
+        std::vector<float> out[2];
+        for (int changed = 0; changed < 2; ++changed) {
+            WallProcessor p;
+            checks::neutral(p);
+            p.prepareToPlay(48000, 512);
+            juce::MidiBuffer midi;
+            for (int block = 0; block < 40; ++block) {
+                // Change the value after audio fills the 7155-sample latency, or it only scales the silent start.
+                if (changed == 1 && block == 16)
+                    p.parameters.getParameter(id)->setValueNotifyingHost(1.0f);
+                juce::AudioBuffer<float> b(2, 512);
+                for (int i = 0; i < 512; ++i) {
+                    const double t = (block * 512 + i) / 48000.0;
+                    b.setSample(0, i, float(.05 * std::sin(2.0 * std::numbers::pi * 1000.0 * t)));
+                    b.setSample(1, i, float(.05 * std::sin(2.0 * std::numbers::pi * 1500.0 * t + .3)));
+                }
+                p.processBlock(b, midi);
+                out[changed].insert(out[changed].end(), b.getReadPointer(0), b.getReadPointer(0) + 512);
+            }
+        }
+        const auto diffRms = [&out](int start, int length) {
+            double sum = 0.0;
+            for (int i = start; i < start + length; ++i)
+                sum += std::pow(double(out[1].at(size_t(i)) - out[0].at(size_t(i))), 2.0);
+            return std::sqrt(sum / length);
+        };
+        // These controls follow the linear-phase high-pass, so the change reaches the output sooner than one full latency.
+        int onset = 0;
+        while (std::abs(out[1].at(size_t(onset)) - out[0].at(size_t(onset))) < 1e-6f)
+            ++onset;
+        const double ratio = diffRms(onset, 96) / diffRms(onset + 2400, 2400);
+        std::cout << id << " change lands at sample " << onset << ", onset ratio " << ratio << "\n";
+        worst = std::max(worst, ratio);
+    }
+    require(worst < 0.3, "Input drive, width and tilt glide to a new value instead of stepping");
+    std::cout << "PASS input drive, width and tilt glide\n";
+}
+
 static void check24BitDitherPrecision() {
     for (double sr : {44100.0, 48000.0}) {
         WallProcessor proc;
@@ -252,6 +293,7 @@ int main(int argc, char **argv) {
         checkLinearPhaseHighPass();
         checkTruePeakGuardZeroReserve();
         check24BitDitherPrecision();
+        checkDriveWidthTiltGlide();
         checks::latencyAndTargets();
         checks::suiteBehavior();
         checks::typedValues();
