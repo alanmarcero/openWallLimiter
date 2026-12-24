@@ -1,3 +1,11 @@
+# openWallLimiter 1.10.7
+
+- Raises the linear-phase high-pass resolution (up to 513 taps), so cutoffs from 20 to 200 Hz keep the sub-bass, the 12 to 96 dB/oct slopes stay distinct, and aliasing stays below -70 dB.
+- Makes the true-peak guard read the adjacent sample across a sample boundary, which stops phantom overshoot on legal 0 dBTP audio.
+- Delays the sub-band gain reduction to line up with the delayed audio when Transient link is below 100%.
+- Runs the 24-bit noise-shaped dither feedback in double precision, which keeps sub-LSB detail above -6 dBFS.
+- Gives the Standalone app its own icon on Windows and macOS.
+
 # openWallLimiter 1.10.6
 
 - **Unified parameter locking:** Makes every parameter lockable via a single Right/Alt-click `Lock Param` menu item and removes separate lock badges.
