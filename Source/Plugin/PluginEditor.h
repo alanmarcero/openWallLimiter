@@ -106,6 +106,8 @@ class WallEditor final : public juce::AudioProcessorEditor, public juce::Timer {
     struct ChildPopupListener final : juce::MouseListener {
         std::function<void(const juce::MouseEvent &)> onPopup;
         void mouseDown(const juce::MouseEvent &e) override {
+            if (dynamic_cast<const juce::TextEditor *>(e.originalComponent) != nullptr)
+                return;
             if ((e.mods.isPopupMenu() || e.mods.isAltDown()) && onPopup) {
                 onPopup(e);
                 return;
@@ -116,6 +118,8 @@ class WallEditor final : public juce::AudioProcessorEditor, public juce::Timer {
         std::function<void()> onDismiss;
         void paint(juce::Graphics &g) override { g.fillAll(juce::Colour(0xff0d1317).withAlpha(.68f)); }
         void mouseUp(const juce::MouseEvent &e) override {
+            if (e.mods.isPopupMenu() || e.mods.isAltDown())
+                return;
             if (onDismiss && contains(e.getPosition()))
                 onDismiss();
         }
@@ -145,11 +149,11 @@ class WallEditor final : public juce::AudioProcessorEditor, public juce::Timer {
     std::vector<std::unique_ptr<ChildPopupListener>> childPopupListeners;
     std::array<LockableControl<juce::TextButton>, 5> modes;
     juce::ComboBox presets;
-    juce::TextButton prevPreset{"<"}, nextPreset{">"};
-    juce::TextButton reset{"Reset meters"}, link{"Link levels"};
-    juce::TextButton undoButton{"Undo"}, redoButton{"Redo"};
-    juce::TextButton abA{"A"}, abB{"B"}, abAToB{"A>B"}, abBToA{"B>A"};
-    juce::TextButton libraryButton{"Library"}, matchLoudness{"Drive to target"};
+    LockableControl<juce::TextButton> prevPreset{"<"}, nextPreset{">"};
+    LockableControl<juce::TextButton> reset{"Reset meters"}, link{"Link levels"};
+    LockableControl<juce::TextButton> undoButton{"Undo"}, redoButton{"Redo"};
+    LockableControl<juce::TextButton> abA{"A"}, abB{"B"}, abAToB{"A>B"}, abBToA{"B>A"};
+    LockableControl<juce::TextButton> libraryButton{"Library"}, matchLoudness{"Drive to target"};
     Readout gainReduction{"gain_reduction", "Gain reduction", 22}, shortTerm{"short_term", "Short-term", 22},
         integrated{"integrated", "Integrated", 22}, truePeak{"true_peak_reading", "True peak max", 22, "Peak"},
         inputLevel{"input_level", "Input", 23, "Clip"}, outputLevel{"output_level", "Output", 23, "Clip"};

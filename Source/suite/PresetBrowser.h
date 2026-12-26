@@ -4,6 +4,27 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 namespace suite {
+class SuiteButton final : public juce::TextButton {
+  public:
+    using juce::TextButton::TextButton;
+    void mouseDown(const juce::MouseEvent &e) override {
+        if (!(e.mods.isPopupMenu() || e.mods.isAltDown()))
+            juce::TextButton::mouseDown(e);
+    }
+    void mouseDrag(const juce::MouseEvent &e) override {
+        if (!(e.mods.isPopupMenu() || e.mods.isAltDown()))
+            juce::TextButton::mouseDrag(e);
+    }
+    void mouseUp(const juce::MouseEvent &e) override {
+        if (!(e.mods.isPopupMenu() || e.mods.isAltDown()))
+            juce::TextButton::mouseUp(e);
+    }
+    void mouseDoubleClick(const juce::MouseEvent &e) override {
+        if (!(e.mods.isPopupMenu() || e.mods.isAltDown()))
+            juce::TextButton::mouseDoubleClick(e);
+    }
+};
+
 class PresetBrowser : public juce::Component, private juce::ListBoxModel, private juce::Timer {
   public:
     std::function<void(int)> onFactory;
@@ -40,7 +61,7 @@ class PresetBrowser : public juce::Component, private juce::ListBoxModel, privat
     bool suppressLoad = false;
     juce::TextEditor search, nameBox;
     juce::ListBox list;
-    juce::TextButton save{"Save"}, renameButton{"Rename"}, removeButton{"Delete"}, favoriteButton{"Favorite"};
+    SuiteButton save{"Save"}, renameButton{"Rename"}, removeButton{"Delete"}, favoriteButton{"Favorite"};
     juce::Label hint;
     int selected = -1;
     juce::TextButton *armed = nullptr;

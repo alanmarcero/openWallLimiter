@@ -95,6 +95,8 @@ void Readout::mouseEnter(const juce::MouseEvent &) {
     setMouseCursor(onClick != nullptr ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
 }
 void Readout::mouseUp(const juce::MouseEvent &e) {
+    if (e.mods.isPopupMenu() || e.mods.isAltDown())
+        return;
     if (onClick != nullptr && contains(e.getPosition()))
         onClick();
 }
@@ -784,8 +786,16 @@ void WallEditor::stepPreset(int delta) {
 }
 void WallEditor::showLockMenu(const juce::String &paramID, juce::Component &target) {
     const bool locked = wallProcessor.isParamLocked(paramID);
+    const auto *sliderTarget = dynamic_cast<const juce::Slider *>(&target);
+    const bool canEnterValue = sliderTarget != nullptr
+                            && sliderTarget->getTextBoxPosition() != juce::Slider::NoTextBox
+                            && sliderTarget->isTextBoxEditable();
     juce::PopupMenu menu;
     menu.addItem(1, "Lock Param", true, locked);
+    menu.addItem(2, "Reset to Default");
+    if (canEnterValue)
+        menu.addItem(3, "Enter Value...");
+    menu.addSeparator();
     juce::PopupMenu ccMenu;
     wallProcessor.midiCc.addMenuItems(ccMenu, paramID);
     menu.addSubMenu("MIDI CC", ccMenu);
@@ -794,16 +804,35 @@ void WallEditor::showLockMenu(const juce::String &paramID, juce::Component &targ
     wallProcessor.midiCc.addValueMenuItems(valueMenu, paramID, valueItems);
     menu.addSubMenu("Value", valueMenu);
     juce::Component::SafePointer<WallEditor> safeThis(this);
+    juce::Component::SafePointer<juce::Component> safeTarget(&target);
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&target),
-                       [safeThis, paramID, locked, values = std::move(valueItems)](int result) {
-                           if (safeThis == nullptr)
+                       [safeThis, safeTarget, paramID, locked, values = std::move(valueItems)](int result) {
+                           if (safeThis == nullptr || result == 0)
                                return;
+                           auto &proc = safeThis->wallProcessor;
                            if (result == 1) {
-                               safeThis->wallProcessor.setParamLocked(paramID, !locked);
+                               proc.setParamLocked(paramID, !locked);
                                return;
                            }
-                           if (!safeThis->wallProcessor.midiCc.applyMenuItem(paramID, result))
-                               safeThis->wallProcessor.midiCc.applyValueMenuItem(paramID, result, values);
+                           if (result == 2) {
+                               if (auto *p = proc.parameters.getParameter(paramID)) {
+                                   proc.midiCc.clearOverrideFor(paramID);
+                                   p->beginChangeGesture();
+                                   p->setValueNotifyingHost(p->getDefaultValue());
+                                   p->endChangeGesture();
+                               }
+                               return;
+                           }
+                           if (result == 3) {
+                               if (auto *slider = dynamic_cast<juce::Slider *>(safeTarget.getComponent());
+                                   slider != nullptr && slider->getTextBoxPosition() != juce::Slider::NoTextBox
+                                   && slider->isTextBoxEditable()) {
+                                   slider->showTextBox();
+                               }
+                               return;
+                           }
+                           if (!proc.midiCc.applyMenuItem(paramID, result))
+                               proc.midiCc.applyValueMenuItem(paramID, result, values);
                        });
 }
 void WallEditor::resized() {

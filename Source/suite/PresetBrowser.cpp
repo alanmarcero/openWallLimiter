@@ -3,6 +3,7 @@
 namespace {
 const juce::Colour ink{0xff0d1317}, panel{0xff152026}, brass{0xffffbe3b}, paper{0xffe6f0f5}, muted{0xff869ca8};
 void styleField(juce::TextEditor &field) {
+    field.setJustification(juce::Justification::centredLeft);
     field.setColour(juce::TextEditor::backgroundColourId, ink);
     field.setColour(juce::TextEditor::textColourId, paper);
     field.setColour(juce::TextEditor::outlineColourId, juce::Colour(0xff283842));
@@ -17,6 +18,7 @@ PresetBrowser::PresetBrowser(PresetLibrary &libraryIn) : library(libraryIn) {
     search.setTextToShowWhenEmpty("Search presets", muted);
     search.setComponentID("preset_search");
     search.setTitle("Search presets");
+    search.setTooltip("Filter factory and saved presets.");
     search.onTextChange = [this] { refresh(); };
     search.onEscapeKey = [this] {
         if (onClose)
@@ -27,6 +29,7 @@ PresetBrowser::PresetBrowser(PresetLibrary &libraryIn) : library(libraryIn) {
     nameBox.setTextToShowWhenEmpty("Preset name", muted);
     nameBox.setComponentID("preset_name");
     nameBox.setTitle("Preset name");
+    nameBox.setTooltip("Name for saving or renaming a user preset.");
     nameBox.onTextChange = [this] {
         disarm();
         updateButtons();
@@ -50,9 +53,13 @@ PresetBrowser::PresetBrowser(PresetLibrary &libraryIn) : library(libraryIn) {
         addAndMakeVisible(button);
     }
     save.setComponentID("preset_save");
+    save.setTooltip("Save the current limiter settings as a user preset.");
     renameButton.setComponentID("preset_rename");
+    renameButton.setTooltip("Rename the selected user preset.");
     removeButton.setComponentID("preset_delete");
+    removeButton.setTooltip("Delete the selected user preset.");
     favoriteButton.setComponentID("preset_favorite");
+    favoriteButton.setTooltip("Pin or unpin the selected preset as a favorite.");
     save.onClick = [this] {
         if (!capture)
             return;
@@ -124,7 +131,10 @@ PresetBrowser::PresetBrowser(PresetLibrary &libraryIn) : library(libraryIn) {
     addAndMakeVisible(hint);
     refresh();
 }
-PresetBrowser::~PresetBrowser() { list.setModel(nullptr); }
+PresetBrowser::~PresetBrowser() {
+    stopTimer();
+    list.setModel(nullptr);
+}
 void PresetBrowser::setSearchText(const juce::String &text) {
     search.setText(text, juce::dontSendNotification);
     refresh();
@@ -187,6 +197,8 @@ void PresetBrowser::disarm() {
     removeButton.setTitle("Delete");
 }
 void PresetBrowser::listBoxItemClicked(int row, const juce::MouseEvent &e) {
+    if (e.mods.isPopupMenu() || e.mods.isAltDown())
+        return;
     if (e.x >= 28 || row < 0 || row >= rowCount())
         return;
     const auto &entry = shown[size_t(row)];
@@ -194,8 +206,9 @@ void PresetBrowser::listBoxItemClicked(int row, const juce::MouseEvent &e) {
     refresh();
 }
 void PresetBrowser::selectedRowsChanged(int row) {
-    if (juce::ModifierKeys::currentModifiers.isAnyMouseButtonDown() && list.isMouseOver(true)
-        && list.getMouseXYRelative().x < 28) {
+    const auto mods = juce::ModifierKeys::currentModifiers;
+    if (mods.isAnyMouseButtonDown() && list.isMouseOver(true)
+        && (list.getMouseXYRelative().x < 28 || mods.isPopupMenu() || mods.isAltDown())) {
         const juce::ScopedValueSetter<bool> guard(suppressLoad, true);
         if (selected >= 0 && selected < rowCount())
             list.selectRow(selected, false, true);

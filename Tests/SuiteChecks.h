@@ -612,7 +612,16 @@ inline void confirmations() {
     };
     auto *save = dynamic_cast<juce::TextButton *>(find(browser, "preset_save"));
     auto *remove = dynamic_cast<juce::TextButton *>(find(browser, "preset_delete"));
-    dynamic_cast<juce::TextEditor *>(find(browser, "preset_name"))->setText("Mine", false);
+    auto *searchField = dynamic_cast<juce::TextEditor *>(find(browser, "preset_search"));
+    auto *nameField = dynamic_cast<juce::TextEditor *>(find(browser, "preset_name"));
+    require(searchField != nullptr && nameField != nullptr, "preset browser text fields missing");
+    require(searchField->getJustificationType() == juce::Justification::centredLeft
+                && nameField->getJustificationType() == juce::Justification::centredLeft,
+            "preset browser text fields must use vertically centered justification");
+    require(searchField->getTooltip().isNotEmpty() && nameField->getTooltip().isNotEmpty()
+                && save->getTooltip().isNotEmpty() && remove->getTooltip().isNotEmpty(),
+            "preset browser controls must provide tooltips");
+    nameField->setText("Mine", false);
     save->onClick();
     require(library.loadUser("Mine").getSize() > 0, "the first save failed");
     set(source, "threshold", -5.f);
