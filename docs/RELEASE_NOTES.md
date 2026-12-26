@@ -1,3 +1,7 @@
+# openWallLimiter 1.10.9
+
+- Added right-click parameter reset and formatted direct value entry (`0` on dB controls sets `0.0 dB`), and hardened `PresetBrowser` popup-click guards and `SafePointer` async callbacks.
+
 # openWallLimiter 1.10.8
 
 - Input drive, Stereo width and Spectral tilt glide over 20 ms when they change. They stepped once per processing block.
