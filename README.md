@@ -2,7 +2,7 @@
 
 Mastering brickwall limiter with five response styles, pre-limiter high-pass and low-pass filters, true-peak protection, up to 16x oversampling, and BS.1770 loudness metering.
 
-[Download latest release](https://github.com/alanmarcero/openWallLimiter/releases/latest) | [Install with OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager-releases/releases/latest) | [All plugins](https://alanmarcero.com/plugins)
+[Download latest release](https://github.com/alanmarcero/openWallLimiter/releases/latest) | [Install with OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager/releases/latest) | [All plugins](https://alanmarcero.com/plugins)
 
 ![openWallLimiter mastering limiter editor](docs/screenshots/preview.png)
 
@@ -29,7 +29,7 @@ Mastering brickwall limiter with five response styles, pre-limiter high-pass and
 
 ## Installation
 
-Recommended: install and keep the plugin updated with [OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager-releases/releases/latest).
+Recommended: install and keep the plugin updated with [OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager/releases/latest).
 
 Manual install on Windows x64:
 
