@@ -22,7 +22,7 @@ jobs:
     with:
       source_ref: refs/tags/${{ inputs.release_tag || github.ref_name }}
   publish:
-    # Releases publish to the public -releases repo via ./release.sh.
+    # Tag pushes publish the GitHub Release in this repository.
     if: false
     needs: build
     runs-on: ubuntu-latest

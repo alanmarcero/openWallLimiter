@@ -2,7 +2,7 @@
 
 Mastering brickwall limiter with five response styles, pre-limiter high-pass and low-pass filters, true-peak protection, up to 16x oversampling, and BS.1770 loudness metering.
 
-[Download latest release](https://github.com/alanmarcero/openWallLimiter-releases/releases/latest) | [Install with OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager-releases/releases/latest) | [All plugins](https://alanmarcero.com/plugins)
+[Download latest release](https://github.com/alanmarcero/openWallLimiter/releases/latest) | [Install with OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager-releases/releases/latest) | [All plugins](https://alanmarcero.com/plugins)
 
 ![openWallLimiter mastering limiter editor](docs/screenshots/preview.png)
 
@@ -26,6 +26,25 @@ Mastering brickwall limiter with five response styles, pre-limiter high-pass and
 - Gain match, Delta auditioning, global Bypass, and psychoacoustic noise-shaped TPDF dither (Off, 24-bit Shaped, 16-bit Shaped).
 - 48 factory presets across seven dance genres (12 Uplifting plus 6 each in Rolling, Progressive, Psy, Tech, Bass & Breaks, and Classic), exposed as DAW programs alongside a searchable user preset library in `Documents/Alan Marcero/openWallLimiter/Presets`.
 - Resizable editor window, Undo/Redo (Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z), A/B comparison slots with copy controls, right-click MIDI CC mapping, and per-parameter locking. Supports mono and stereo tracks.
+
+## Installation
+
+Recommended: install and keep the plugin updated with [OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager-releases/releases/latest).
+
+Manual install on Windows x64:
+
+1. Download `openWallLimiter-Windows-x64.zip` from the [latest release](https://github.com/alanmarcero/openWallLimiter/releases/latest) (SHA-256 checksums are included in `SHA256SUMS.txt`).
+2. Extract `openWallLimiter.vst3` into `C:\Program Files\Common Files\VST3\`.
+3. Rescan plugins in your DAW.
+
+Standard plugin folders if building or installing on other platforms:
+
+| Platform | Format | Default folder |
+| --- | --- | --- |
+| Windows | VST3 | `C:\Program Files\Common Files\VST3\` |
+| macOS | VST3 | `~/Library/Audio/Plug-Ins/VST3/` |
+| macOS | AU | `~/Library/Audio/Plug-Ins/Components/` |
+| Linux | VST3 | `~/.vst3/` |
 
 ## Formats and platforms
 
