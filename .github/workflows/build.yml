@@ -26,7 +26,6 @@ jobs:
       - run: cmake --build build --parallel 4
       - run: ctest --test-dir build --output-on-failure
   macos:
-    if: false
     name: macOS / universal
     runs-on: macos-15
     timeout-minutes: 30
@@ -45,6 +44,7 @@ jobs:
         run: |
           codesign --force --deep --sign - "$ARTEFACTS/VST3/openWallLimiter.vst3"
           codesign --force --deep --sign - "$ARTEFACTS/AU/openWallLimiter.component"
+          codesign --force --deep --sign - "$ARTEFACTS/Standalone/openWallLimiter.app"
       - name: Validate VST3
         run: |
           curl --fail --location --silent --show-error -o pluginval.zip https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_macOS.zip
@@ -55,9 +55,10 @@ jobs:
         run: python3 scripts/validate_au.py "$ARTEFACTS/AU/openWallLimiter.component"
       - name: Package
         run: |
-          mkdir -p package/VST3 package/AU
+          mkdir -p package/VST3 package/AU package/Standalone
           cp -R "$ARTEFACTS/VST3/openWallLimiter.vst3" package/VST3/
           cp -R "$ARTEFACTS/AU/openWallLimiter.component" package/AU/
+          cp -R "$ARTEFACTS/Standalone/openWallLimiter.app" package/Standalone/
           export GITHUB_SHA="$(git rev-parse HEAD)"
           python3 scripts/package_notices.py package
           ditto -c -k --keepParent package openWallLimiter-macOS-universal.zip
@@ -70,7 +71,11 @@ jobs:
         run: |
           TAG="${REF#refs/tags/}"
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --notes "CI build artifacts" || true
-          gh release upload "$TAG" openWallLimiter-macOS-universal.zip --clobber
+          for attempt in 1 2 3; do
+            gh release upload "$TAG" openWallLimiter-macOS-universal.zip --clobber && exit 0
+            sleep 3
+          done
+          exit 1
   windows:
     name: Windows / x64
     runs-on: windows-latest
@@ -96,8 +101,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Package
         run: |
-          New-Item -ItemType Directory -Force package/VST3 | Out-Null
+          New-Item -ItemType Directory -Force package/VST3, package/Standalone | Out-Null
           Copy-Item -Recurse "$env:ARTEFACTS/VST3/openWallLimiter.vst3" package/VST3/
+          Copy-Item "$env:ARTEFACTS/Standalone/openWallLimiter.exe" package/Standalone/
           $env:GITHUB_SHA = git rev-parse HEAD
           python scripts/package_notices.py package
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -111,7 +117,11 @@ jobs:
         run: |
           TAG="${REF#refs/tags/}"
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --notes "CI build artifacts" || true
-          gh release upload "$TAG" openWallLimiter-Windows-x64.zip --clobber
+          for attempt in 1 2 3; do
+            gh release upload "$TAG" openWallLimiter-Windows-x64.zip --clobber && exit 0
+            sleep 3
+          done
+          exit 1
       - name: Upload preview screenshot
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -120,6 +130,50 @@ jobs:
           path: build/screenshots/openWallLimiter.png
           retention-days: 1
           if-no-files-found: error
+
+  linux:
+    name: Linux / x64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      ARTEFACTS: build/openWallLimiter_artefacts/Release
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.source_ref }}
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zip xvfb xauth libasound2-dev libjack-jackd2-dev libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev \
+            libxrender-dev libgl1-mesa-dev libglu1-mesa-dev mesa-common-dev
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --config Release --parallel 4
+      - run: xvfb-run -a ctest --test-dir build --output-on-failure
+      - name: Package
+        run: |
+          mkdir -p package/VST3 package/Standalone
+          cp -R "$ARTEFACTS/VST3/openWallLimiter.vst3" package/VST3/
+          cp "$ARTEFACTS/Standalone/openWallLimiter" package/Standalone/
+          export GITHUB_SHA="$(git rev-parse HEAD)"
+          python3 scripts/package_notices.py package
+          (cd package && zip -qr ../openWallLimiter-Linux-x64.zip .)
+      - name: Upload package to source release
+        if: startsWith(inputs.source_ref || github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ inputs.source_ref || github.ref }}
+        run: |
+          TAG="${REF#refs/tags/}"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --notes "CI build artifacts" || true
+          for attempt in 1 2 3; do
+            gh release upload "$TAG" openWallLimiter-Linux-x64.zip --clobber && exit 0
+            sleep 3
+          done
+          exit 1
 
   update-preview:
     # Refreshes docs/screenshots/preview.png (the image OpenVST Manager shows) from the
