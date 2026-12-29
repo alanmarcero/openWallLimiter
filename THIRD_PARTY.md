@@ -5,3 +5,4 @@
 - Limiter implementation is original code informed by public DSP descriptions linked in `docs/ALGORITHMS.md`.
 - Waves L4 is a functional workflow reference. No Waves source, artwork, presets or branding are included. This is an independent plugin; it does not reproduce proprietary L4 or L2 algorithms.
 - Fortress artwork generated for this project. Prompt and provenance: `assets/ARTWORK.md`.
+- ITU-R BS.1770 K-weighting biquad fit in `Source/Metering/LoudnessMeter.cpp` adapted from `libebur128` — Copyright (c) 2011 Jan Kokemüller (`MIT License`, full text in `third_party/notices/libebur128.txt`).
